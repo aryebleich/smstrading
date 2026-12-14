@@ -33,15 +33,64 @@ npm start          # http://localhost:3000
 npm test
 ```
 
-With no Twilio credentials, the home page shows a **phone simulator**. Codes and replies appear there and in the console, so you can try the whole flow without a phone. Prices are **fake** (`MARKET_DATA=sim`) until you set up real market data.
+With `SMS_PROVIDER=console` (the default), the home page shows a **phone simulator**. Codes and replies appear there and in the console, so you can try the whole flow without a phone. Prices are **fake** (`MARKET_DATA=sim`) until you set up real market data.
 
-## Go live
+## Texting: pick a provider
 
-1. Copy `.env.example` to `.env`. Set `NODE_ENV=production`, a long random `APP_SECRET`, and your public `PUBLIC_URL` (HTTPS).
-2. **Twilio**: buy a number and set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM_NUMBER`. In the number's settings, set "A message comes in" to `POST https://<your-domain>/sms/inbound`. Inbound requests are checked against Twilio's signature.
-3. **US texting registration (A2P 10DLC or toll-free verification)**: carriers block unregistered business texting. Register your brand and campaign in the Twilio console. The signup page already includes the consent language and STOP/HELP wording they look for.
-4. **Real prices**: set `MARKET_DATA=alpaca` with `ALPACA_DATA_KEY` and `ALPACA_DATA_SECRET` from a free Alpaca account.
-5. Host it anywhere that runs Node with a persistent disk for the SQLite file (`DB_PATH`). Examples are Fly.io, Render or a small VPS.
+There's no SMS API that's free at real volume: carriers charge for every text. These are the two cheapest routes. Switch between them with `SMS_PROVIDER`; the rest of the app doesn't change.
+
+### Option A: your own Android phone (cheapest, about $0 per text)
+
+[SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway) is a free, open-source app that turns an Android phone into the SMS server. Texts go out from the phone's SIM, so a plan with unlimited texting makes each message effectively free.
+
+1. Install the app on a spare Android phone with a SIM. Keep it plugged in and online.
+2. In the app, turn on **Cloud Server** and note the username and password it shows.
+3. In the app's settings, set a **webhook signing key** (any long random string).
+4. Set `SMS_PROVIDER=android`, `ANDROID_SMS_USERNAME`, `ANDROID_SMS_PASSWORD`, `ANDROID_SMS_SIGNING_KEY`, and `SMS_NUMBER` (the phone's own number).
+5. Once the site is live on HTTPS, run `npm run sms:setup` once with the same settings. This tells the phone to forward incoming texts to `/sms/inbound`.
+
+The limits:
+- One phone handles about one text every few seconds. That's fine for hundreds of users, not thousands.
+- Carriers watch for business traffic on personal lines. High volume can get the SIM flagged or blocked, and it may break your phone plan's terms.
+- If the phone is off or loses signal, the service is down.
+
+Use it to launch and validate, then move to Option B.
+
+### Option B: Telnyx (cheap carrier-grade API)
+
+Telnyx usually costs much less per text than Twilio, and it's built for business traffic.
+
+1. Create a Telnyx account, buy a number, and create a Messaging Profile.
+2. In the Messaging Profile, set the inbound webhook URL to `https://<your-domain>/sms/inbound`.
+3. Set `SMS_PROVIDER=telnyx`, `TELNYX_API_KEY`, `TELNYX_FROM_NUMBER`, `TELNYX_MESSAGING_PROFILE_ID`, and `TELNYX_PUBLIC_KEY` (the base64 public key from the portal, used to verify webhooks).
+4. US business texting must be registered (10DLC or toll-free verification) in the Telnyx portal, or carriers will block it. The signup page already includes the consent language and STOP/HELP wording they look for.
+
+In both options, every incoming text is signature-checked (HMAC for Android, Ed25519 for Telnyx). In production the server refuses to start without the signing key, because otherwise anyone could post fake "texts" to the webhook. Webhook retries are de-duplicated, so the same text is never acted on twice.
+
+## Deploy (GitHub Actions to Fly.io)
+
+`.github/workflows/deploy.yml` runs the tests on every pull request and push. On every push to `main`, it deploys to [Fly.io](https://fly.io) if the tests pass. Fly runs the Docker image with a persistent volume for the SQLite database.
+
+One-time setup (on your computer, with [flyctl](https://fly.io/docs/flyctl/install/) installed):
+
+```bash
+fly auth login
+fly apps create <your-app-name>        # then put that name in fly.toml's "app" line
+fly volumes create smstrading_data --region iad --size 1 -a <your-app-name>
+fly secrets set -a <your-app-name> \
+  APP_SECRET="$(openssl rand -hex 32)" \
+  PUBLIC_URL="https://<your-app-name>.fly.dev" \
+  SMS_PROVIDER=android SMS_NUMBER=+1... \
+  ANDROID_SMS_USERNAME=... ANDROID_SMS_PASSWORD=... ANDROID_SMS_SIGNING_KEY=...
+fly tokens create deploy -a <your-app-name>   # copy the token it prints
+```
+
+Then, in GitHub, go to **Settings > Secrets and variables > Actions** and add a secret named `FLY_API_TOKEN` with that token. After that, every merge to `main` deploys automatically. Until the secret exists, the deploy step is skipped with a warning rather than failing.
+
+Notes:
+- The app runs as a **single machine** (`--ha=false`) because SQLite can't be shared between machines. Move to Postgres before you need more than one.
+- Back up the volume (`fly volumes snapshots`) before you have real users.
+- `MARKET_DATA=sim` means fake prices. Set `MARKET_DATA=alpaca` with data keys for real quotes.
 
 ## Before taking real users: legal
 
@@ -57,11 +106,12 @@ This isn't legal advice, but these points matter:
 | Path | What it does |
 |---|---|
 | `src/commands.js` | SMS command parser and handler (the core) |
-| `src/app.js` | Web API, Twilio webhook, dev simulator |
+| `src/app.js` | Web API, inbound SMS webhook, dev simulator |
 | `src/brokers/paper.js` | Simulated brokerage (SQLite) |
 | `src/brokers/alpaca.js` | Orders to the user's own Alpaca account |
 | `src/market.js` | Quotes: simulated, or Alpaca market data |
-| `src/sms.js` | Sending texts through Twilio, and signature checks |
+| `src/sms/` | SMS providers: Android gateway, Telnyx, console |
 | `src/security.js` | PIN hashing (scrypt), key encryption, sessions |
+| `.github/workflows/deploy.yml`, `Dockerfile`, `fly.toml` | Test and deploy pipeline |
 | `public/` | Landing page, signup and dashboard |
 | `test/` | Tests for parsing, trading flows, the web API and webhooks |

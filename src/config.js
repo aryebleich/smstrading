@@ -9,10 +9,22 @@ export function loadConfig(env = process.env) {
     publicUrl: (env.PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, ''),
     appSecret,
     dbPath: env.DB_PATH || 'data/smstrading.db',
-    twilio: {
-      accountSid: env.TWILIO_ACCOUNT_SID || '',
-      authToken: env.TWILIO_AUTH_TOKEN || '',
-      from: env.TWILIO_FROM_NUMBER || '',
+    sms: {
+      provider: env.SMS_PROVIDER || 'console',
+      // The number users text, shown on the website. For Android this is the phone's own number.
+      number: env.SMS_NUMBER || env.TELNYX_FROM_NUMBER || '',
+      android: {
+        url: env.ANDROID_SMS_URL || 'https://api.sms-gate.app/3rdparty/v1',
+        username: env.ANDROID_SMS_USERNAME || '',
+        password: env.ANDROID_SMS_PASSWORD || '',
+        signingKey: env.ANDROID_SMS_SIGNING_KEY || '',
+      },
+      telnyx: {
+        apiKey: env.TELNYX_API_KEY || '',
+        from: env.TELNYX_FROM_NUMBER || '',
+        messagingProfileId: env.TELNYX_MESSAGING_PROFILE_ID || '',
+        publicKey: env.TELNYX_PUBLIC_KEY || '',
+      },
     },
     marketData: env.MARKET_DATA || 'sim',
     alpacaData: { key: env.ALPACA_DATA_KEY || '', secret: env.ALPACA_DATA_SECRET || '' },

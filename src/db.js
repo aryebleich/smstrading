@@ -48,6 +48,10 @@ export function openDb(file) {
       status TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS inbound_seen (
+      id TEXT PRIMARY KEY,
+      at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS pending_orders (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       side TEXT NOT NULL,

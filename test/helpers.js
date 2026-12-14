@@ -1,7 +1,7 @@
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
 import { simMarket } from '../src/market.js';
-import { createSms } from '../src/sms.js';
+import { createSms } from '../src/sms/index.js';
 import { createBrokers } from '../src/brokers/index.js';
 import { hashSecret } from '../src/security.js';
 
@@ -9,7 +9,7 @@ export function makeCtx({ now = () => 1_750_000_000_000, fetchImpl } = {}) {
   const config = loadConfig({ NODE_ENV: 'test', PUBLIC_URL: 'https://example.test' });
   const db = openDb(':memory:');
   const market = simMarket({ now });
-  const sms = createSms(config.twilio, { log: () => {} });
+  const sms = createSms(config.sms, { log: () => {} });
   const brokerFor = createBrokers({ db, market, config, fetchImpl });
   return { config, db, market, sms, brokerFor, now };
 }

@@ -81,7 +81,7 @@ export async function handleSms(ctx, from, body) {
   const cmd = parse(body);
   const user = phone && db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
 
-  // Carriers/Twilio send their own STOP/START confirmations; we only record the state.
+  // Record STOP/START. Carriers may send their own confirmation; we stay silent so users don't get two.
   if (cmd.type === 'stop') {
     if (user) {
       db.prepare('UPDATE users SET opted_out = 1 WHERE id = ?').run(user.id);

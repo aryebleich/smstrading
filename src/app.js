@@ -2,7 +2,6 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleSms } from './commands.js';
-import { validTwilioSignature, twiml } from './sms.js';
 import {
   hashSecret, checkSecret, encrypt, makeSessionToken, readSessionToken, randomCode, normalizePhone,
 } from './security.js';
@@ -30,7 +29,8 @@ export function createApp(ctx) {
   const { db, config, sms } = ctx;
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '20kb' }));
+  // Keep the raw body: webhook signatures are computed over the exact bytes received.
+  app.use(express.json({ limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
   app.use(express.static(publicDir));
 
@@ -52,8 +52,10 @@ export function createApp(ctx) {
     next();
   };
 
+  app.get('/healthz', (req, res) => res.json({ ok: true }));
+
   app.get('/api/config', (req, res) => {
-    res.json({ appName: config.appName, dev: config.dev, smsLive: sms.live, smsNumber: config.twilio.from || null });
+    res.json({ appName: config.appName, dev: config.dev, smsLive: sms.live, smsNumber: config.sms.number || null });
   });
 
   // --- Sign up: phone + PIN, then a 6-digit code by SMS proves they own the phone.
@@ -164,19 +166,25 @@ export function createApp(ctx) {
     res.json({ ok: true });
   });
 
-  // --- Twilio inbound webhook. Point your Twilio number's "A message comes in" here.
+  // --- Inbound texts from the SMS provider (Android gateway or Telnyx) arrive here.
   app.post('/sms/inbound', async (req, res) => {
-    if (sms.live) {
-      const url = config.publicUrl + req.originalUrl;
-      if (!validTwilioSignature(config.twilio.authToken, url, req.body, req.get('X-Twilio-Signature'))) {
-        return res.status(403).send('Invalid signature');
-      }
+    if (sms.live && !sms.verify(req)) {
+      if (!config.dev || sms.canVerify) return res.status(403).send('Invalid signature');
     }
-    const reply = await handleSms(ctx, req.body.From, req.body.Body);
-    res.type('text/xml').send(twiml(reply));
+    const msg = sms.parseInbound(req);
+    res.sendStatus(200); // acknowledge right away so the provider doesn't retry
+    if (!msg) return;
+    // Providers retry webhooks; never act on the same text twice.
+    if (msg.id && db.prepare('INSERT OR IGNORE INTO inbound_seen (id, at) VALUES (?, ?)').run(msg.id, Date.now()).changes === 0) return;
+    try {
+      const reply = await handleSms(ctx, msg.from, msg.body);
+      if (reply) await sms.send(msg.from, reply);
+    } catch (err) {
+      console.error('Inbound SMS failed', err);
+    }
   });
 
-  // --- Development-only phone simulator (no Twilio needed).
+  // --- Development-only phone simulator (no SMS provider needed).
   if (config.dev) {
     app.post('/api/dev/sms', async (req, res) => {
       const reply = await handleSms(ctx, req.body.from, req.body.body);
@@ -184,7 +192,7 @@ export function createApp(ctx) {
     });
     app.get('/api/dev/outbox', (req, res) => {
       const phone = normalizePhone(req.query.phone);
-      res.json(sms.outbox.filter((m) => !phone || m.to === phone).slice(-20));
+      res.json((sms.outbox || []).filter((m) => !phone || m.to === phone).slice(-20));
     });
   }
 

@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import { createApp } from '../src/app.js';
-import { validTwilioSignature } from '../src/sms.js';
 import { makeCtx } from './helpers.js';
 
 async function withServer(fn) {
@@ -51,21 +49,3 @@ test('signup requires consent and a valid PIN', async () => {
   });
 });
 
-test('inbound webhook returns TwiML', async () => {
-  await withServer(async (base) => {
-    const r = await fetch(base + '/sms/inbound', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ From: '+15550001111', Body: 'HELP' }),
-    });
-    assert.equal(r.headers.get('content-type'), 'text/xml; charset=utf-8');
-    assert.match(await r.text(), /<Response><Message>.*Sign up at/);
-  });
-});
-
-test('twilio signature check', () => {
-  const token = 'tok', url = 'https://example.test/sms/inbound', params = { From: '+1', Body: 'hi' };
-  const sig = crypto.createHmac('sha1', token).update(url + 'Bodyhi' + 'From+1').digest('base64');
-  assert.ok(validTwilioSignature(token, url, params, sig));
-  assert.ok(!validTwilioSignature(token, url, { ...params, Body: 'BUY 100 TSLA' }, sig));
-  assert.ok(!validTwilioSignature(token, url, params, undefined));
-});
