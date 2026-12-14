@@ -1,17 +1,13 @@
 import { loadConfig } from '../src/config.js';
-import { openDb } from '../src/db.js';
+import { openDb } from '../src/core/db.js';
+import { createContext } from '../src/context.js';
 import { simMarket } from '../src/market.js';
-import { createSms } from '../src/sms/index.js';
-import { createBrokers } from '../src/brokers/index.js';
-import { hashSecret } from '../src/security.js';
+import { silentLogger } from '../src/core/log.js';
+import { hashSecret } from '../src/core/crypto.js';
 
-export function makeCtx({ now = () => 1_750_000_000_000, fetchImpl } = {}) {
-  const config = loadConfig({ NODE_ENV: 'test', PUBLIC_URL: 'https://example.test' });
-  const db = openDb(':memory:');
-  const market = simMarket({ now });
-  const sms = createSms(config.sms, { log: () => {} });
-  const brokerFor = createBrokers({ db, market, config, fetchImpl });
-  return { config, db, market, sms, brokerFor, now };
+export function makeCtx({ now = () => 1_750_000_000_000, fetchImpl, env = {} } = {}) {
+  const config = loadConfig({ NODE_ENV: 'test', PUBLIC_URL: 'https://example.test', ...env });
+  return createContext({ config, db: openDb(':memory:'), now, log: silentLogger, market: simMarket({ now }), fetchImpl });
 }
 
 export function addUser(ctx, phone = '+15551234567', pin = '1234') {

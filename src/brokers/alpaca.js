@@ -1,4 +1,4 @@
-import { decrypt } from '../security.js';
+import { decrypt } from '../core/crypto.js';
 import { TradeError } from './paper.js';
 
 /**

@@ -1,4 +1,4 @@
-import { tx } from '../db.js';
+import { tx } from '../core/db.js';
 
 export class TradeError extends Error {}
 

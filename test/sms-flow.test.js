@@ -93,7 +93,7 @@ test('alpaca broker sends market order to the user\'s own account', async () => 
     return new Response(JSON.stringify({ id: 'ord_1', status: 'accepted', filled_qty: '0', filled_avg_price: null }), { status: 200 });
   };
   const ctx = makeCtx({ fetchImpl });
-  const { encrypt } = await import('../src/security.js');
+  const { encrypt } = await import('../src/core/crypto.js');
   const u = addUser(ctx);
   ctx.db.prepare("UPDATE users SET broker = 'alpaca', alpaca_key_enc = ?, alpaca_secret_enc = ? WHERE id = ?")
     .run(encrypt('KEY', ctx.config.appSecret), encrypt('SECRET', ctx.config.appSecret), u.id);

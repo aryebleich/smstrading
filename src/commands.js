@@ -1,6 +1,6 @@
 import { SYMBOL_RE, UnknownSymbolError } from './market.js';
 import { TradeError } from './brokers/paper.js';
-import { checkSecret, normalizePhone } from './security.js';
+import { checkSecret, normalizePhone } from './core/crypto.js';
 
 const money = (n) =>
   `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

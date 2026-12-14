@@ -1,13 +1,8 @@
-import { DatabaseSync } from 'node:sqlite';
-import fs from 'node:fs';
-import path from 'node:path';
-
-export function openDb(file) {
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+// Versioned schema. Each entry runs once, in order, inside a transaction; PRAGMA user_version
+// records how many have run. Never edit a migration that has shipped to main: add a new one.
+export const MIGRATIONS = [
+  // 1: the original schema (IF NOT EXISTS, so databases created before migrations upgrade cleanly).
+  `
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY,
       phone TEXT NOT NULL UNIQUE,
@@ -61,18 +56,28 @@ export function openDb(file) {
       quote REAL NOT NULL,
       expires_at INTEGER NOT NULL
     );
-  `);
-  return db;
-}
-
-export function tx(db, fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = fn();
-    db.exec('COMMIT');
-    return result;
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-}
+  `,
+  // 2: core platform: Admin settings, audit log, daily provider spend.
+  `
+    CREATE TABLE settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      updated_by TEXT
+    );
+    CREATE TABLE audit_log (
+      id INTEGER PRIMARY KEY,
+      at INTEGER NOT NULL,
+      actor TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target TEXT,
+      meta TEXT
+    );
+    CREATE INDEX audit_log_at ON audit_log (at);
+    CREATE TABLE spend_daily (
+      day TEXT PRIMARY KEY,
+      cost_microusd INTEGER NOT NULL DEFAULT 0,
+      segments INTEGER NOT NULL DEFAULT 0
+    );
+  `,
+];

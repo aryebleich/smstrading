@@ -1,10 +1,11 @@
 import express from 'express';
+import { rateLimit } from './core/ratelimit.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleSms } from './commands.js';
 import {
   hashSecret, checkSecret, encrypt, makeSessionToken, readSessionToken, randomCode, normalizePhone,
-} from './security.js';
+} from './core/crypto.js';
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -29,6 +30,8 @@ export function createApp(ctx) {
   const { db, config, sms } = ctx;
   const app = express();
   app.set('trust proxy', 1);
+  // Every route is rate limited per client IP; sensitive routes add tighter limits below.
+  app.use(rateLimit(ctx.limiter, { name: 'global', max: 300, windowMs: 60_000 }));
   // Keep the raw body: webhook signatures are computed over the exact bytes received.
   app.use(express.json({ limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
