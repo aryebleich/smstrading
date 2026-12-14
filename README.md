@@ -67,30 +67,59 @@ Telnyx usually costs much less per text than Twilio, and it's built for business
 
 In both options, every incoming text is signature-checked (HMAC for Android, Ed25519 for Telnyx). In production the server refuses to start without the signing key, because otherwise anyone could post fake "texts" to the webhook. Webhook retries are de-duplicated, so the same text is never acted on twice.
 
-## Deploy (GitHub Actions to Fly.io)
+## Deploy (GitHub Actions to your Oracle Cloud server)
 
-`.github/workflows/deploy.yml` runs the tests on every pull request and push. On every push to `main`, it deploys to [Fly.io](https://fly.io) if the tests pass. Fly runs the Docker image with a persistent volume for the SQLite database.
+`.github/workflows/deploy.yml` runs the tests on every pull request and push. On every push to `main`, if the tests pass, it copies the code to **one** Oracle server over SSH and runs `deploy/oracle/install.sh` there. It contacts no other server.
 
-One-time setup (on your computer, with [flyctl](https://fly.io/docs/flyctl/install/) installed):
+### What it does on that server (and what it leaves alone)
+
+- Installs Node.js privately in `/opt/smstrading/node`. Any Node your other apps use is untouched.
+- Runs the app as its own `smstrading` user, as a systemd service, capped at 512 MB of memory and half a CPU. It can't starve your other apps.
+- **Stops instead of clashing** if the app port (default 3000) is already used. To fix that, set the GitHub variable `APP_PORT` to a free port.
+- HTTPS: if nothing else uses ports 80/443, it installs its own private Caddy (`smstrading-caddy`) that gets a free certificate automatically, and opens 80/443 in the server's firewall. If another web server already uses 80/443, it doesn't touch it or the firewall. Instead, it prints a snippet to add to that web server.
+- Keeps the last 5 versions. If a new version fails its health check, it rolls back automatically.
+- The database is in `/opt/smstrading/data` and is kept across deploys.
+
+### Pick which server
+
+Use the server with the **most free memory** that does **not** already run a website. Check each one with:
 
 ```bash
-fly auth login
-fly apps create <your-app-name>        # then put that name in fly.toml's "app" line
-fly volumes create smstrading_data --region iad --size 1 -a <your-app-name>
-fly secrets set -a <your-app-name> \
-  APP_SECRET="$(openssl rand -hex 32)" \
-  PUBLIC_URL="https://<your-app-name>.fly.dev" \
-  SMS_PROVIDER=android SMS_NUMBER=+1... \
-  ANDROID_SMS_USERNAME=... ANDROID_SMS_PASSWORD=... ANDROID_SMS_SIGNING_KEY=...
-fly tokens create deploy -a <your-app-name>   # copy the token it prints
+free -h                                        # "available" should be 600 MB or more
+sudo ss -ltnp | grep -E ':(80|443|3000) '      # no output = those ports are free
 ```
 
-Then, in GitHub, go to **Settings > Secrets and variables > Actions** and add a secret named `FLY_API_TOKEN` with that token. After that, every merge to `main` deploys automatically. Until the secret exists, the deploy step is skipped with a warning rather than failing.
+A server with no output from the second command gets fully automatic HTTPS. Ubuntu and Oracle Linux both work, on either x86 or ARM (Ampere).
 
-Notes:
-- The app runs as a **single machine** (`--ha=false`) because SQLite can't be shared between machines. Move to Postgres before you need more than one.
-- Back up the volume (`fly volumes snapshots`) before you have real users.
-- `MARKET_DATA=sim` means fake prices. Set `MARKET_DATA=alpaca` with data keys for real quotes.
+### One-time setup
+
+1. **Open the web ports in Oracle Cloud.** In the Oracle console, open that instance's subnet, then its **Security List**, and click **Add Ingress Rule** twice: source `0.0.0.0/0`, protocol TCP, destination port `80`, then the same for port `443`. (The script opens the server's own firewall. This cloud-level rule can only be set in the console.)
+2. **Create a deploy key** on your computer and allow it on the server:
+   ```bash
+   ssh-keygen -t ed25519 -f smstrading_deploy -N "" -C smstrading-deploy
+   ssh-copy-id -i smstrading_deploy.pub ubuntu@<server-ip>    # user is "opc" on Oracle Linux
+   ssh-keyscan <server-ip>                                    # copy this output for ORACLE_HOST_KEY
+   ```
+3. In GitHub, go to **Settings > Secrets and variables > Actions** and add these secrets:
+   - `ORACLE_HOST`: the server's public IP
+   - `ORACLE_USER`: `ubuntu` (or `opc` on Oracle Linux)
+   - `ORACLE_SSH_KEY`: the whole contents of the `smstrading_deploy` file (the private key)
+   - `ORACLE_HOST_KEY` (recommended): the `ssh-keyscan` output
+   - Optional **variables**: `APP_DOMAIN`, if you have your own domain pointed at the server (otherwise the site is at `https://<ip-with-dashes>.sslip.io`), and `APP_PORT`, if 3000 is taken.
+4. Go to **Actions > Test and deploy > Run workflow**. The run summary shows the site address.
+
+### Settings, texting and day-to-day
+
+On the server:
+
+```bash
+smstrading config      # edit settings (SMS provider, Android or Telnyx keys, market data), then restarts
+smstrading sms-setup   # Android gateway: register this server for incoming texts (run once)
+smstrading status      # is it running?
+smstrading logs        # live log (signup codes show up here while SMS_PROVIDER=console)
+```
+
+Back up `/opt/smstrading/data` regularly once you have real users.
 
 ## Before taking real users: legal
 
@@ -112,6 +141,6 @@ This isn't legal advice, but these points matter:
 | `src/market.js` | Quotes: simulated, or Alpaca market data |
 | `src/sms/` | SMS providers: Android gateway, Telnyx, console |
 | `src/security.js` | PIN hashing (scrypt), key encryption, sessions |
-| `.github/workflows/deploy.yml`, `Dockerfile`, `fly.toml` | Test and deploy pipeline |
+| `.github/workflows/deploy.yml`, `deploy/oracle/install.sh` | Test and deploy pipeline (Oracle Cloud server) |
 | `public/` | Landing page, signup and dashboard |
 | `test/` | Tests for parsing, trading flows, the web API and webhooks |

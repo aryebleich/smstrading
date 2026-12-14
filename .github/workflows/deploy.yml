@@ -21,22 +21,61 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: shellcheck deploy/oracle/install.sh
 
+  # Deploys to ONE Oracle Cloud server: the one in the ORACLE_HOST secret.
+  # No other server is contacted. See README > Deploy.
   deploy:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+      ORACLE_USER: ${{ secrets.ORACLE_USER }}
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      APP_PORT: ${{ vars.APP_PORT || '3000' }}
     steps:
-      - name: Check for Fly.io token
-        if: env.FLY_API_TOKEN == ''
-        run: echo "::warning::FLY_API_TOKEN secret is not set, so the deploy was skipped. See README > Deploy."
+      - name: Check deploy settings
+        id: check
+        run: |
+          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_USER" ] || [ -z "$ORACLE_SSH_KEY" ]; then
+            echo "::warning::Deploy skipped: set the ORACLE_HOST, ORACLE_USER and ORACLE_SSH_KEY secrets. See README > Deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
-        if: env.FLY_API_TOKEN != ''
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: env.FLY_API_TOKEN != ''
-      # --ha=false keeps one machine: the SQLite database must not be shared across machines.
-      - run: flyctl deploy --remote-only --ha=false
-        if: env.FLY_API_TOKEN != ''
+        if: steps.check.outputs.ready == 'true'
+
+      - name: Deploy to Oracle server
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$ORACLE_HOST_KEY" ]; then
+            printf '%s\n' "$ORACLE_HOST_KEY" > ~/.ssh/known_hosts
+          else
+            echo "::notice::ORACLE_HOST_KEY not set; trusting the server's key on first sight. Set it to pin the key."
+            ssh-keyscan -T 15 "$ORACLE_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+
+          # No domain of your own? <ip-with-dashes>.sslip.io points at the server's IP and gets a real HTTPS certificate.
+          DOMAIN="$APP_DOMAIN"
+          if [ -z "$DOMAIN" ]; then
+            if [[ "$ORACLE_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DOMAIN="${ORACLE_HOST//./-}.sslip.io"; else DOMAIN="$ORACLE_HOST"; fi
+          fi
+
+          RELEASE="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+          git archive --format=tar.gz -o release.tgz HEAD
+          SSH="ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=20"
+          scp -i ~/.ssh/deploy_key -o BatchMode=yes release.tgz deploy/oracle/install.sh "$ORACLE_USER@$ORACLE_HOST:/tmp/"
+          $SSH "$ORACLE_USER@$ORACLE_HOST" \
+            "sudo APP_PORT=$(printf %q "$APP_PORT") bash /tmp/install.sh /tmp/release.tgz $(printf %q "$RELEASE") $(printf %q "$DOMAIN") && rm -f /tmp/install.sh"
+
+          echo "### Deployed to https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
