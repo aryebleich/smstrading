@@ -14,8 +14,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -81,7 +81,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.check.outputs.ready == 'true'
 
       - name: Prepare the Oracle server with the API key (find IP, open ports 80/443)
@@ -152,4 +152,15 @@ jobs:
             < settings.env
           rm -f settings.env ~/.ssh/deploy_key
 
-          echo "### Your site: https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
+          echo "Checking https://$DOMAIN from the internet..."
+          for i in $(seq 1 24); do
+            if curl -fsS --max-time 10 "https://$DOMAIN/healthz" > /dev/null 2>&1; then
+              echo "### Your site is live: https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
+              echo "Live: https://$DOMAIN"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The app is installed and running on the server, but https://$DOMAIN can't be reached from the internet. Check that ports 80 and 443 are open in Oracle, and that no other web server is using them on this server."
+          curl -sS -v --max-time 10 "https://$DOMAIN/healthz" 2>&1 | tail -15 || true
+          exit 1

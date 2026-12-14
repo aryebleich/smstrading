@@ -170,7 +170,7 @@ install_release() {
   mkdir -p "$dir"
   tar -xzf "$tarball" -C "$dir"
   log "Installing dependencies"
-  (cd "$dir" && PATH=$BASE/node/bin:$PATH nice -n 10 npm ci --omit=dev --no-audit --no-fund --loglevel=error)
+  (cd "$dir" && PATH=$BASE/node/bin:$PATH nice -n 10 npm ci --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error)
   chown -R root:root "$dir"
 }
 
@@ -314,7 +314,7 @@ UNIT
   systemctl daemon-reload
   systemctl enable --quiet $CADDY_SERVICE
   if systemctl is-active --quiet $CADDY_SERVICE; then systemctl reload $CADDY_SERVICE; else systemctl start $CADDY_SERVICE; fi
-  log "HTTPS: https://$domain -> app (certificate is issued automatically on first visit)"
+  log "HTTPS: https://$domain -> app (Caddy gets the certificate automatically)"
 }
 
 https_snippet() {
@@ -381,10 +381,11 @@ main() {
   local domain=${3:?domain required}
   local settings=${4:-}
   # Read settings first: later steps (npm, etc.) must not consume stdin.
-  local settings_file=""
+  # (settings_file is global on purpose: the EXIT trap runs after main returns.)
+  settings_file=""
   if [[ -n $settings ]]; then
     settings_file=$(mktemp)
-    trap 'rm -f "$settings_file"' EXIT
+    trap 'rm -f "${settings_file:-}"' EXIT
     if [[ $settings == - ]]; then cat >"$settings_file"; else cat "$settings" >"$settings_file"; fi
   fi
   [[ $(id -u) == 0 ]] || die "Run as root (sudo)."
