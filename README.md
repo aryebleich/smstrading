@@ -74,7 +74,8 @@ In both options, every incoming text is signature-checked (HMAC for Android, Ed2
 ### What it does on that server (and what it leaves alone)
 
 - Installs Node.js privately in `/opt/smstrading/node`. Any Node your other apps use is untouched.
-- Runs the app as its own `smstrading` user, as a systemd service, capped at 512 MB of memory and half a CPU. It can't starve your other apps.
+- Runs the app as its own `smstrading` user, as a systemd service. Everything it runs (the app and its HTTPS server) shares a **hard total cap of 1 GB of memory** and one CPU core, with the app alone capped at 512 MB and half a core. It can't starve your other apps.
+- Creates **nothing new in your Oracle account**: no new instance, disk or IP address, so it doesn't count toward your Always Free totals. It uses about 300 MB of the server's existing disk.
 - **Stops instead of clashing** if the app port (default 3000) is already used. To fix that, set the GitHub variable `APP_PORT` to a free port.
 - HTTPS: if nothing else uses ports 80/443, it installs its own private Caddy (`smstrading-caddy`) that gets a free certificate automatically, and opens 80/443 in the server's firewall. If another web server already uses 80/443, it doesn't touch it or the firewall. Instead, it prints a snippet to add to that web server.
 - Keeps the last 5 versions. If a new version fails its health check, it rolls back automatically.

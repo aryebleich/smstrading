@@ -4,7 +4,8 @@
 # that already hosts other apps:
 #   - Node.js is installed privately under /opt/smstrading/node (system Node is untouched)
 #   - the app runs as its own "smstrading" user via systemd
-#   - the app gets capped CPU and memory, so it can't starve your other apps
+#   - everything it runs shares one systemd slice capped at 1 GB of memory
+#     (MEMORY_LIMIT) and capped CPU, so it can't starve your other apps
 #   - HTTPS comes from a private Caddy (its own binary, config and service name),
 #     installed ONLY if nothing else on the server uses ports 80/443. Otherwise
 #     nothing web-related is touched and you get a snippet for your existing web server
@@ -19,6 +20,7 @@ BASE=/opt/$APP
 ENV_DIR=/etc/$APP
 ENV_FILE=$ENV_DIR/env
 PORT=${APP_PORT:-3000}
+MEMORY_LIMIT=${MEMORY_LIMIT:-1G}   # total for the app + its HTTPS server
 NODE_MAJOR=22
 CADDY_VERSION=2.10.2
 CADDY_BIN=$BASE/bin/caddy
@@ -125,6 +127,21 @@ install_release() {
   chown -R root:root "$dir"
 }
 
+write_slice() {
+  # One cgroup for everything smstrading runs: a hard total cap, whatever happens inside.
+  cat >/etc/systemd/system/$APP.slice <<UNIT
+[Unit]
+Description=Resource cap for everything smstrading runs
+
+[Slice]
+MemoryMax=$MEMORY_LIMIT
+MemorySwapMax=0
+CPUQuota=100%
+TasksMax=512
+UNIT
+  systemctl daemon-reload
+}
+
 write_service() {
   cat >/etc/systemd/system/$APP.service <<UNIT
 [Unit]
@@ -133,6 +150,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Slice=$APP.slice
 User=$APP
 Group=$APP
 WorkingDirectory=$BASE/current
@@ -228,6 +246,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Slice=$APP.slice
 User=$APP
 Group=$APP
 Environment=XDG_DATA_HOME=$BASE/caddy-data/data XDG_CONFIG_HOME=$BASE/caddy-data/config
@@ -322,6 +341,7 @@ main() {
   ensure_env_file "$domain"
   check_app_port
   install_release "$tarball" "$release"
+  write_slice
   write_service
   install_cli
   activate_release "$release"
