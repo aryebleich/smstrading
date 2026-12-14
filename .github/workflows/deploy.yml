@@ -21,7 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: shellcheck deploy/oracle/install.sh
+      - run: shellcheck deploy/oracle/install.sh deploy/oracle/oci-prepare.sh
 
   # Deploys to ONE Oracle Cloud server: the one in the ORACLE_HOST secret.
   # No other server is contacted. See README > Deploy.
@@ -31,6 +31,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
+      # Oracle API key (optional but recommended): lets the deploy find the server's IP
+      # and open ports 80/443 for that one server by itself.
+      OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
+      OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
+      OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+      OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+      OCI_INSTANCE_ID: ${{ secrets.OCI_INSTANCE_ID }}
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
       ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
       ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
       ORACLE_USER: ${{ secrets.ORACLE_USER || vars.ORACLE_USER }}
@@ -57,8 +66,16 @@ jobs:
       - name: Check deploy settings
         id: check
         run: |
-          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_SSH_KEY" ]; then
-            echo "::warning::Deploy skipped: add the ORACLE_HOST and ORACLE_SSH_KEY secrets. See README > Deploy."
+          api=false
+          if [ -n "$OCI_INSTANCE_ID" ]; then
+            for v in OCI_CLI_USER OCI_CLI_TENANCY OCI_CLI_FINGERPRINT OCI_CLI_KEY_CONTENT OCI_CLI_REGION; do
+              if [ -z "${!v}" ]; then echo "::error::OCI_INSTANCE_ID is set but the secret $v is missing. See README > Deploy."; exit 1; fi
+            done
+            api=true
+          fi
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          if [ -z "$ORACLE_SSH_KEY" ] || { [ "$api" = false ] && [ -z "$ORACLE_HOST" ]; }; then
+            echo "::warning::Deploy skipped: add ORACLE_SSH_KEY, plus either the Oracle API key secrets (OCI_*) or ORACLE_HOST. See README > Deploy."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -67,10 +84,25 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.check.outputs.ready == 'true'
 
-      - name: Deploy to Oracle server
-        if: steps.check.outputs.ready == 'true'
+      - name: Prepare the Oracle server with the API key (find IP, open ports 80/443)
+        id: oci
+        if: steps.check.outputs.ready == 'true' && steps.check.outputs.api == 'true'
         run: |
           set -euo pipefail
+          pipx install --quiet oci-cli
+          # Accept the key however it was pasted (Windows line endings).
+          OCI_CLI_KEY_CONTENT="$(printf '%s\n' "$OCI_CLI_KEY_CONTENT" | tr -d '\r')"
+          export OCI_CLI_KEY_CONTENT
+          host=$(bash deploy/oracle/oci-prepare.sh)
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Oracle server
+        if: steps.check.outputs.ready == 'true'
+        env:
+          FOUND_HOST: ${{ steps.oci.outputs.host }}
+        run: |
+          set -euo pipefail
+          ORACLE_HOST="${FOUND_HOST:-$ORACLE_HOST}"
           umask 077
           mkdir -p ~/.ssh
           # Accept the key however it was pasted (Windows line endings, missing final newline).

@@ -87,15 +87,37 @@ Use the server with the most free memory that doesn't already run a website. The
 
 ### One-time setup (browser only, no terminal)
 
-1. **Open the web ports in Oracle Cloud.** Go to ☰ > Compute > Instances and click your server. Click its **Subnet**, then its **Security List**, then **Add Ingress Rules**. Add source `0.0.0.0/0`, protocol TCP, destination port `80`. Then click **+ Another Ingress Rule** and add the same for port `443`.
-2. **Add two secrets in GitHub.** Go to the repo's **Settings > Secrets and variables > Actions > New repository secret**:
-   - `ORACLE_HOST`: the server's public IP (shown on the instance page)
-   - `ORACLE_SSH_KEY`: open the private key file you already use for that server (the `ssh-key-….key` file Oracle had you download when you created it) in a text editor, and paste **all** of it, including the `BEGIN` and `END` lines.
+The deploy uses two keys, both stored as GitHub secrets:
+- an **Oracle API key**, so it can find the server's IP and open ports 80/443 for that server by itself
+- the server's **SSH key** (the `.key` file you already have), so it can install the app on it
 
-   The deploy figures out the login user (`ubuntu` or `opc`) by itself. If your servers share one key, GitHub can log into all of them with it. The deploy only ever uses `ORACLE_HOST`.
-3. Go to **Actions > Test and deploy > Run workflow**. When it turns green, the run summary shows your site's address. Without your own domain, it's `https://<ip-with-dashes>.sslip.io`.
+**A. Create the Oracle API key** (Oracle console)
+1. Click your profile icon (top right) > **My profile** (called **User settings** on older consoles).
+2. Under **Resources** (or the **Tokens and keys** tab), open **API keys** > **Add API key**.
+3. Choose **Generate API key pair**, click **Download private key** (a `.pem` file), then **Add**.
+4. A **Configuration file preview** appears. Keep it open: it shows `user`, `fingerprint`, `tenancy` and `region`.
 
-Optional: set `APP_DOMAIN` (your own domain, pointed at the server) or `APP_PORT` (if 3000 is taken) under the **Variables** tab. You can also set `ORACLE_HOST_KEY` to pin the server's SSH host key.
+**B. Copy the server's ID**: go to ☰ > Compute > Instances, click your server, and click **Copy** next to **OCID**.
+
+**C. Add the secrets in GitHub**: go to **Settings > Secrets and variables > Actions > New repository secret**, once for each:
+
+| Secret | Value |
+|---|---|
+| `OCI_CLI_USER` | `user=` from the preview (`ocid1.user…`) |
+| `OCI_CLI_TENANCY` | `tenancy=` from the preview (`ocid1.tenancy…`) |
+| `OCI_CLI_FINGERPRINT` | `fingerprint=` from the preview |
+| `OCI_CLI_REGION` | `region=` from the preview, e.g. `us-ashburn-1` |
+| `OCI_CLI_KEY_CONTENT` | the whole `.pem` file from step A, opened in Notepad, including the BEGIN and END lines |
+| `OCI_INSTANCE_ID` | the instance OCID from step B |
+| `ORACLE_SSH_KEY` | the whole `ssh-key-….key` file you use to log into that server, including the BEGIN and END lines |
+
+**D. Go to Actions > Test and deploy > Run workflow.** The run summary shows your site's address, e.g. `https://129-146-12-34.sslip.io`.
+
+What the API key changes in your Oracle account: it creates one network security group named `smstrading-web` (ports 80 and 443) and attaches it **only to this instance**. It doesn't change shared security lists or any other server, and it creates no new instance, disk or IP address.
+
+Without an API key, you can do it by hand instead. Open ports 80/443 in the instance subnet's Security List, and set `ORACLE_HOST` (the IP) instead of the `OCI_*` secrets.
+
+Optional variables (**Variables** tab): `APP_DOMAIN` (your own domain, pointed at the server), `APP_PORT` (if 3000 is taken), `ORACLE_USER` (if the login user isn't `ubuntu` or `opc`).
 
 ### App settings (also in GitHub)
 
@@ -135,6 +157,6 @@ This isn't legal advice, but these points matter:
 | `src/market.js` | Quotes: simulated, or Alpaca market data |
 | `src/sms/` | SMS providers: Android gateway, Telnyx, console |
 | `src/security.js` | PIN hashing (scrypt), key encryption, sessions |
-| `.github/workflows/deploy.yml`, `deploy/oracle/install.sh` | Test and deploy pipeline (Oracle Cloud server) |
+| `.github/workflows/deploy.yml`, `deploy/oracle/` | Test and deploy pipeline: `oci-prepare.sh` (Oracle API: IP and ports), `install.sh` (on the server) |
 | `public/` | Landing page, signup and dashboard |
 | `test/` | Tests for parsing, trading flows, the web API and webhooks |
