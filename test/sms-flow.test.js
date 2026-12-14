@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handleSms } from '../src/commands.js';
+import { makeCtx, addUser } from './helpers.js';
+
+const PHONE = '+15551234567';
+
+test('unknown numbers are told to sign up', async () => {
+  const ctx = makeCtx();
+  const r = await handleSms(ctx, '+15550000000', 'BUY 1 AAPL');
+  assert.match(r, /Sign up at https:\/\/example\.test/);
+});
+
+test('buy needs PIN confirmation, then fills', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  const staged = await handleSms(ctx, PHONE, 'BUY 10 AAPL');
+  assert.match(staged, /Reply YES <PIN>/);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM positions').get().n, 0, 'nothing bought before confirm');
+
+  const done = await handleSms(ctx, PHONE, 'YES 1234');
+  assert.match(done, /^Bought 10 AAPL @ \$/);
+  const pos = ctx.db.prepare('SELECT * FROM positions').get();
+  assert.equal(pos.qty, 10);
+  const { cash_cents } = ctx.db.prepare('SELECT cash_cents FROM users').get();
+  assert.equal(cash_cents, 100_000_00 - Math.round(10 * pos.avg_cost * 100));
+
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /No order waiting/);
+});
+
+test('dollar buy gives fractional shares; sell all closes position', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  await handleSms(ctx, PHONE, 'BUY $1000 NVDA');
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /Bought [\d.]+ NVDA/);
+  const qty = ctx.db.prepare('SELECT qty FROM positions').get().qty;
+  assert.ok(qty > 0 && qty % 1 !== 0);
+
+  await handleSms(ctx, PHONE, 'SELL ALL NVDA');
+  assert.match(await handleSms(ctx, PHONE, 'Y 1234'), /^Sold/);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM positions').get().n, 0);
+  const { cash_cents } = ctx.db.prepare('SELECT cash_cents FROM users').get();
+  assert.ok(Math.abs(cash_cents - 100_000_00) <= 2, 'cash back to start (same price, rounding only)');
+});
+
+test('cannot overspend or oversell', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  await handleSms(ctx, PHONE, 'BUY 100000 SPY');
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /Not enough cash/);
+  await handleSms(ctx, PHONE, 'SELL 1 SPY');
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /You only hold 0 SPY/);
+  assert.match(await handleSms(ctx, PHONE, 'SELL ALL SPY'), /don't hold any SPY/);
+});
+
+test('wrong PINs lock trading', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  await handleSms(ctx, PHONE, 'BUY 1 AAPL');
+  for (let i = 0; i < 4; i++) assert.match(await handleSms(ctx, PHONE, 'YES 0000'), /Wrong PIN/);
+  assert.match(await handleSms(ctx, PHONE, 'YES 0000'), /locked for 15 min/);
+  assert.match(await handleSms(ctx, PHONE, 'BUY 1 AAPL'), /locked/);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM pending_orders').get().n, 0);
+});
+
+test('confirmation expires', async () => {
+  let t = 1_750_000_000_000;
+  const ctx = makeCtx({ now: () => t });
+  addUser(ctx);
+  await handleSms(ctx, PHONE, 'BUY 1 AAPL');
+  t += 121_000;
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /No order waiting/);
+});
+
+test('portfolio, orders, price, cancel, stop', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  assert.match(await handleSms(ctx, PHONE, 'PRICE AAPL'), /^AAPL \$\d/);
+  await handleSms(ctx, PHONE, 'BUY 2 MSFT');
+  assert.equal(await handleSms(ctx, PHONE, 'NO'), 'Order cancelled.');
+  await handleSms(ctx, PHONE, 'BUY 2 MSFT');
+  await handleSms(ctx, PHONE, 'YES 1234');
+  assert.match(await handleSms(ctx, PHONE, 'PORTFOLIO'), /MSFT 2 @/);
+  assert.match(await handleSms(ctx, PHONE, 'ORDERS'), /BUY 2 MSFT @ \$[\d.,]+ filled/);
+  assert.equal(await handleSms(ctx, PHONE, 'STOP'), '');
+  assert.equal(await handleSms(ctx, PHONE, 'PRICE AAPL'), '');
+});
+
+test('alpaca broker sends market order to the user\'s own account', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, opts });
+    return new Response(JSON.stringify({ id: 'ord_1', status: 'accepted', filled_qty: '0', filled_avg_price: null }), { status: 200 });
+  };
+  const ctx = makeCtx({ fetchImpl });
+  const { encrypt } = await import('../src/security.js');
+  const u = addUser(ctx);
+  ctx.db.prepare("UPDATE users SET broker = 'alpaca', alpaca_key_enc = ?, alpaca_secret_enc = ? WHERE id = ?")
+    .run(encrypt('KEY', ctx.config.appSecret), encrypt('SECRET', ctx.config.appSecret), u.id);
+  await handleSms(ctx, PHONE, 'BUY $50 AAPL');
+  const r = await handleSms(ctx, PHONE, 'YES 1234');
+  assert.match(r, /Order sent: BUY AAPL \(status: accepted\)/);
+  assert.equal(calls[0].url, 'https://paper-api.alpaca.markets/v2/orders');
+  assert.equal(calls[0].opts.headers['APCA-API-KEY-ID'], 'KEY');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { symbol: 'AAPL', side: 'buy', type: 'market', time_in_force: 'day', notional: '50.00' });
+});

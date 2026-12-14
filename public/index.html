@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TextTrade: trade stocks by text message</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="/"><span class="logo">▲</span> <span data-app-name>TextTrade</span></a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#account" class="btn btn-small" id="nav-account">Log in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero wrap">
+      <div>
+        <h1>Trade stocks with a text message.</h1>
+        <p class="lead">No app to install. Text <code>BUY 5 AAPL</code>, confirm with your PIN, done. Start with $100,000 of paper money, then connect your own brokerage account when you're ready.</p>
+        <a href="#account" class="btn">Start free</a>
+      </div>
+      <div class="phone" aria-label="Example conversation">
+        <div class="bubble me">PRICE NVDA</div>
+        <div class="bubble them">NVDA $141.22</div>
+        <div class="bubble me">BUY $500 NVDA</div>
+        <div class="bubble them">BUY $500.00 of NVDA (paper) at about $141.22/sh. Reply YES &lt;PIN&gt; to confirm.</div>
+        <div class="bubble me">YES ••••</div>
+        <div class="bubble them">Bought 3.540574 NVDA @ $141.22 = $500.00.</div>
+      </div>
+    </section>
+
+    <section id="how" class="wrap">
+      <h2>How it works</h2>
+      <div class="grid3">
+        <div class="card"><h3>1. Sign up</h3><p>Enter your mobile number and choose a PIN. We text you a code to prove the phone is yours.</p></div>
+        <div class="card"><h3>2. Text commands</h3><p><code>PRICE</code>, <code>BUY</code>, <code>SELL</code>, <code>PORTFOLIO</code>, <code>ORDERS</code>. Dollar amounts and fractional shares work too.</p></div>
+        <div class="card"><h3>3. Confirm with your PIN</h3><p>Every trade waits for <code>YES &lt;PIN&gt;</code>. Five wrong PINs lock trading, so a spoofed text can't trade for you.</p></div>
+      </div>
+    </section>
+
+    <section id="pricing" class="wrap">
+      <h2>Pricing</h2>
+      <div class="grid2">
+        <div class="card price"><h3>Paper</h3><div class="amt">Free</div><p>$100,000 of virtual money. Practice trading by text with no risk.</p></div>
+        <div class="card price featured"><h3>Pro</h3><div class="amt">$9.99<span>/mo</span></div><p>Connect your own Alpaca brokerage account and trade real stocks by text. Your money stays in your account.</p></div>
+      </div>
+    </section>
+
+    <section id="account" class="wrap">
+      <div id="auth" class="card narrow">
+        <div class="tabs">
+          <button data-tab="signup" class="active">Sign up</button>
+          <button data-tab="login">Log in</button>
+        </div>
+        <form id="signup-form" data-panel="signup">
+          <label>Mobile number <input name="phone" type="tel" placeholder="(555) 123-4567" required></label>
+          <label>Choose a PIN (4–8 digits) <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" required></label>
+          <label class="check"><input name="consent" type="checkbox" required>
+            <span>I agree to receive text messages from <span data-app-name>TextTrade</span> about my account and trades. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
+          <button class="btn" type="submit">Text me a code</button>
+        </form>
+        <form id="verify-form" data-panel="verify" hidden>
+          <p>We texted a 6-digit code to <strong id="verify-phone"></strong>.</p>
+          <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+          <button class="btn" type="submit">Verify</button>
+        </form>
+        <form id="login-form" data-panel="login" hidden>
+          <label>Mobile number <input name="phone" type="tel" required></label>
+          <label>PIN <input name="pin" type="password" inputmode="numeric" required></label>
+          <button class="btn" type="submit">Log in</button>
+        </form>
+        <p class="error" id="auth-error"></p>
+      </div>
+
+      <div id="dashboard" hidden>
+        <div class="dash-head">
+          <h2>Your account</h2>
+          <button class="btn btn-ghost" id="logout">Log out</button>
+        </div>
+        <p class="muted" id="dash-sub"></p>
+        <div class="stats">
+          <div class="stat"><div class="label">Account value</div><div class="value" id="equity">–</div></div>
+          <div class="stat"><div class="label">Cash</div><div class="value" id="cash">–</div></div>
+          <div class="stat"><div class="label">Broker</div><div class="value" id="broker">–</div></div>
+        </div>
+        <p class="error" id="account-error"></p>
+        <h3>Positions</h3>
+        <table><thead><tr><th>Symbol</th><th>Shares</th><th>Price</th><th>Value</th><th>P/L</th></tr></thead><tbody id="positions"></tbody></table>
+        <h3>Recent orders</h3>
+        <table><thead><tr><th>When</th><th>Side</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Status</th></tr></thead><tbody id="orders"></tbody></table>
+
+        <div class="card">
+          <h3>Brokerage</h3>
+          <p class="muted">Paper trading uses virtual money. To trade real stocks, open an account at Alpaca, create API keys, and paste them here. Keys are encrypted at rest.</p>
+          <form id="broker-form">
+            <label>Alpaca API key ID <input name="key" autocomplete="off"></label>
+            <label>Alpaca secret key <input name="secret" type="password" autocomplete="off"></label>
+            <label class="check"><input name="live" type="checkbox"> <span>These are <strong>live</strong> (real-money) keys. Leave unchecked for Alpaca paper keys.</span></label>
+            <div class="row">
+              <button class="btn" type="submit">Connect Alpaca</button>
+              <button class="btn btn-ghost" type="button" id="use-paper">Use built-in paper account</button>
+            </div>
+          </form>
+          <p class="error" id="broker-error"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="simulator" class="wrap" hidden>
+      <h2>Phone simulator <span class="tag">dev only</span></h2>
+      <p class="muted">No SMS provider is set up (SMS_PROVIDER=console), so texts go here instead. Send messages as any number to try the SMS commands.</p>
+      <div class="sim">
+        <label>From <input id="sim-from" type="tel" placeholder="your signup number"></label>
+        <div class="phone sim-log" id="sim-log"></div>
+        <form id="sim-form" class="row"><input id="sim-body" placeholder="Type a text, e.g. HELP" autocomplete="off"><button class="btn">Send</button></form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap muted small">
+    <p><strong>Important:</strong> <span data-app-name>TextTrade</span> is software that sends orders to the brokerage account you choose. It does not hold customer funds, give investment advice, or recommend securities. Investing involves risk, including loss of principal. Brokerage services are provided by your broker. Paper trading results are simulated and do not reflect real trades.</p>
+  </footer>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
