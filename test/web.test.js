@@ -26,6 +26,10 @@ test('signup -> verify -> dashboard -> trade via simulator', async () => {
     r = await post(base, '/api/verify', { phone: '+15551234567', code });
     assert.equal(r.status, 200);
     const cookie = r.headers.get('set-cookie').split(';')[0];
+    const consent = ctx.consent.history('+15551234567').consents;
+    assert.deepEqual(consent.map((c) => [c.kind, c.wording_version, c.source]), [['service', 'service-web-v1', 'web']]);
+    const shown = (await (await fetch(base + '/api/config')).json()).consent.service;
+    assert.equal(consent[0].wording, shown, 'the recorded wording is exactly what the form showed');
 
     await post(base, '/api/dev/sms', { from: '+15551234567', body: 'BUY 3 KO' });
     r = await (await post(base, '/api/dev/sms', { from: '+15551234567', body: 'YES 2468' })).json();
@@ -38,6 +42,16 @@ test('signup -> verify -> dashboard -> trade via simulator', async () => {
     assert.equal((await fetch(base + '/api/me')).status, 401);
     assert.equal((await post(base, '/api/login', { phone: '5551234567', pin: '9999' })).status, 401);
     assert.equal((await post(base, '/api/login', { phone: '5551234567', pin: '2468' })).status, 200);
+  });
+});
+
+test('opted-out numbers cannot be signed up from the web', async () => {
+  await withServer(async (base, ctx) => {
+    ctx.consent.optOut('+15551234567', 'sms:STOP');
+    const r = await post(base, '/api/signup', { phone: '5551234567', pin: '2468', consent: true });
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /Text START/);
+    assert.equal(ctx.sms.outbox.length, 0);
   });
 });
 

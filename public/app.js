@@ -25,7 +25,7 @@ $('#signup-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
     const d = formData(e.target);
-    const r = await api('/api/signup', { ...d, consent: Boolean(d.consent) });
+    const r = await api('/api/signup', { ...d, consent: Boolean(d.consent), marketing: Boolean(d.marketing) });
     pendingPhone = r.phone;
     $('#verify-phone').textContent = r.phone;
     $('#sim-from').value = r.phone;
@@ -115,6 +115,8 @@ $('#sim-form').addEventListener('submit', async (e) => {
   document.querySelectorAll('[data-app-name]').forEach((el) => (el.textContent = cfg.appName));
   document.title = `${cfg.appName}: trade stocks by text message`;
   window.smsNumber = cfg.smsNumber;
+  // Show the exact consent wording the server records when the member agrees.
+  document.querySelectorAll('[data-consent]').forEach((el) => { if (cfg.consent?.[el.dataset.consent]) el.textContent = cfg.consent[el.dataset.consent]; });
   if (cfg.dev && !cfg.smsLive) { $('#simulator').hidden = false; setInterval(refreshSim, 2000); }
   await loadDashboard();
 })();

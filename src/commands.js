@@ -13,7 +13,7 @@ const HELP =
   'SELL 5 AAPL  (or SELL ALL AAPL)\n' +
   'PORTFOLIO\n' +
   'ORDERS\n' +
-  'Trades need YES + your PIN to confirm. STOP to unsubscribe.';
+  'Trades need YES + your PIN to confirm, NO to drop. STOP to opt out.';
 
 /** Turn an SMS body into a command object. Pure function. */
 export function parse(text) {
@@ -81,18 +81,8 @@ export async function handleSms(ctx, from, body) {
   const cmd = parse(body);
   const user = phone && db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
 
-  // Record STOP/START. Carriers may send their own confirmation; we stay silent so users don't get two.
-  if (cmd.type === 'stop') {
-    if (user) {
-      db.prepare('UPDATE users SET opted_out = 1 WHERE id = ?').run(user.id);
-      db.prepare('DELETE FROM pending_orders WHERE user_id = ?').run(user.id);
-    }
-    return '';
-  }
-  if (cmd.type === 'start') {
-    if (user) db.prepare('UPDATE users SET opted_out = 0 WHERE id = ?').run(user.id);
-    return '';
-  }
+  // STOP/START/HELP keywords are handled before this, in messaging/inbound.js (opt-out ledger).
+  if (cmd.type === 'stop' || cmd.type === 'start') return '';
 
   if (!user || !user.verified) {
     return `${config.appName}: trade stocks by text. Sign up at ${config.publicUrl} to get started.`;
@@ -132,7 +122,7 @@ export async function handleSms(ctx, from, body) {
   } catch (err) {
     if (err instanceof UnknownSymbolError) return `Couldn't find symbol ${err.symbol}.`;
     if (err instanceof TradeError) return err.message;
-    console.error('SMS handler error', err);
+    ctx.log?.error('sms_handler_failed', { err });
     return 'Something went wrong. Please try again in a moment.';
   }
   return HELP;

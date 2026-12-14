@@ -62,7 +62,9 @@
           <label>Mobile number <input name="phone" type="tel" placeholder="(555) 123-4567" required></label>
           <label>Choose a PIN (4–8 digits) <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" required></label>
           <label class="check"><input name="consent" type="checkbox" required>
-            <span>I agree to receive text messages from <span data-app-name>TextTrade</span> about my account and trades. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
+            <span data-consent="service">I agree to receive recurring automated text messages. Consent is not a condition of purchase. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</span></label>
+          <label class="check"><input name="marketing" type="checkbox">
+            <span data-consent="marketing">Optional: also send me marketing texts. Reply STOP to opt out.</span></label>
           <button class="btn" type="submit">Text me a code</button>
         </form>
         <form id="verify-form" data-panel="verify" hidden>

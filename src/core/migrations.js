@@ -80,4 +80,72 @@ export const MIGRATIONS = [
       segments INTEGER NOT NULL DEFAULT 0
     );
   `,
+  // 3: compliance: consent ledger, opt-out ledger (both append-only, kept forever), message log
+  //    without bodies, quiet-hours queue (bodies encrypted), member time zone and language.
+  `
+    CREATE TABLE consents (
+      id INTEGER PRIMARY KEY,
+      phone TEXT NOT NULL,
+      member_id INTEGER,
+      kind TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN ('grant', 'revoke')),
+      source TEXT NOT NULL,
+      wording TEXT,
+      wording_version TEXT,
+      ip TEXT,
+      user_agent TEXT,
+      at INTEGER NOT NULL
+    );
+    CREATE INDEX consents_phone ON consents (phone, kind, id);
+    CREATE TRIGGER consents_no_update BEFORE UPDATE ON consents BEGIN SELECT RAISE(ABORT, 'consents are append-only'); END;
+    CREATE TRIGGER consents_no_delete BEFORE DELETE ON consents BEGIN SELECT RAISE(ABORT, 'consents are kept forever'); END;
+    CREATE TABLE optouts (
+      id INTEGER PRIMARY KEY,
+      phone TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'all',
+      action TEXT NOT NULL CHECK (action IN ('out', 'in')),
+      source TEXT NOT NULL,
+      at INTEGER NOT NULL
+    );
+    CREATE INDEX optouts_phone ON optouts (phone, scope, id);
+    CREATE TRIGGER optouts_no_update BEFORE UPDATE ON optouts BEGIN SELECT RAISE(ABORT, 'opt-outs are append-only'); END;
+    CREATE TRIGGER optouts_no_delete BEFORE DELETE ON optouts BEGIN SELECT RAISE(ABORT, 'opt-outs are kept forever'); END;
+    CREATE TABLE messages (
+      id INTEGER PRIMARY KEY,
+      at INTEGER NOT NULL,
+      direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+      phone_hash TEXT NOT NULL,
+      phone_last4 TEXT,
+      member_id INTEGER,
+      business_id INTEGER,
+      kind TEXT NOT NULL,
+      provider TEXT,
+      provider_message_id TEXT,
+      segments INTEGER NOT NULL DEFAULT 0,
+      media INTEGER NOT NULL DEFAULT 0,
+      cost_microusd INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL,
+      reason TEXT,
+      error_code TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX messages_at ON messages (at);
+    CREATE INDEX messages_phone ON messages (phone_hash, direction, at);
+    CREATE INDEX messages_provider ON messages (provider, provider_message_id);
+    CREATE TABLE deferred_messages (
+      id INTEGER PRIMARY KEY,
+      phone TEXT NOT NULL,
+      body_enc TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      member_id INTEGER,
+      business_id INTEGER,
+      meta TEXT,
+      not_before INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX deferred_due ON deferred_messages (not_before);
+    ALTER TABLE users ADD COLUMN tz TEXT;
+    ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en';
+  `,
 ];

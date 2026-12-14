@@ -72,7 +72,7 @@ test('confirmation expires', async () => {
   assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /No order waiting/);
 });
 
-test('portfolio, orders, price, cancel, stop', async () => {
+test('portfolio, orders, price, cancel', async () => {
   const ctx = makeCtx();
   addUser(ctx);
   assert.match(await handleSms(ctx, PHONE, 'PRICE AAPL'), /^AAPL \$\d/);
@@ -82,8 +82,6 @@ test('portfolio, orders, price, cancel, stop', async () => {
   await handleSms(ctx, PHONE, 'YES 1234');
   assert.match(await handleSms(ctx, PHONE, 'PORTFOLIO'), /MSFT 2 @/);
   assert.match(await handleSms(ctx, PHONE, 'ORDERS'), /BUY 2 MSFT @ \$[\d.,]+ filled/);
-  assert.equal(await handleSms(ctx, PHONE, 'STOP'), '');
-  assert.equal(await handleSms(ctx, PHONE, 'PRICE AAPL'), '');
 });
 
 test('alpaca broker sends market order to the user\'s own account', async () => {

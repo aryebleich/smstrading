@@ -52,6 +52,13 @@ test('android: full inbound flow, signature check, and retry dedupe', async () =
   await serve(ctx, async (base) => {
     const post = (b, headers) => fetch(`${base}/sms/inbound`, { method: 'POST', headers, body: b });
 
+    // Sending is OFF by default: a real provider gets nothing until Admin turns it on.
+    let off = androidSigned(androidEvent(PHONE, 'PRICE AAPL', 'msg_0'), 'k3y');
+    assert.equal((await post(off.raw, off.headers)).status, 200);
+    await settle();
+    assert.equal(f.calls.length, 0, 'kill switch holds');
+    ctx.settings.set('sending_enabled', true, 'test');
+
     let { raw, headers } = androidSigned(androidEvent(PHONE, 'PRICE AAPL'), 'k3y');
     assert.equal((await post(raw, headers)).status, 200);
     await settle();
@@ -103,6 +110,7 @@ test('telnyx: signed trade flow works, forged webhooks rejected', async () => {
   const { pub, sign } = telnyxKeys();
   const ctx = makeCtx({ now: Date.now });
   ctx.sms = telnyxProvider({ apiKey: 'KEY', from: '+15550009999', publicKey: pub }, { fetchImpl: f });
+  ctx.settings.set('sending_enabled', true, 'test');
   addUser(ctx);
   await serve(ctx, async (base) => {
     const send = async (text, id, headersFn = sign) => {
