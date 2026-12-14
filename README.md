@@ -83,44 +83,37 @@ In both options, every incoming text is signature-checked (HMAC for Android, Ed2
 
 ### Pick which server
 
-Use the server with the **most free memory** that does **not** already run a website. Check each one with:
+Use the server with the most free memory that doesn't already run a website. The app and its HTTPS server together are capped at 1 GB of memory. If another website already uses ports 80/443 on that server, the deploy leaves it alone and doesn't set up HTTPS.
 
-```bash
-free -h                                        # "available" should be 600 MB or more
-sudo ss -ltnp | grep -E ':(80|443|3000) '      # no output = those ports are free
-```
+### One-time setup (browser only, no terminal)
 
-A server with no output from the second command gets fully automatic HTTPS. Ubuntu and Oracle Linux both work, on either x86 or ARM (Ampere).
+1. **Open the web ports in Oracle Cloud.** Go to ☰ > Compute > Instances and click your server. Click its **Subnet**, then its **Security List**, then **Add Ingress Rules**. Add source `0.0.0.0/0`, protocol TCP, destination port `80`. Then click **+ Another Ingress Rule** and add the same for port `443`.
+2. **Add two secrets in GitHub.** Go to the repo's **Settings > Secrets and variables > Actions > New repository secret**:
+   - `ORACLE_HOST`: the server's public IP (shown on the instance page)
+   - `ORACLE_SSH_KEY`: open the private key file you already use for that server (the `ssh-key-….key` file Oracle had you download when you created it) in a text editor, and paste **all** of it, including the `BEGIN` and `END` lines.
 
-### One-time setup
+   The deploy figures out the login user (`ubuntu` or `opc`) by itself. If your servers share one key, GitHub can log into all of them with it. The deploy only ever uses `ORACLE_HOST`.
+3. Go to **Actions > Test and deploy > Run workflow**. When it turns green, the run summary shows your site's address. Without your own domain, it's `https://<ip-with-dashes>.sslip.io`.
 
-1. **Open the web ports in Oracle Cloud.** In the Oracle console, open that instance's subnet, then its **Security List**, and click **Add Ingress Rule** twice: source `0.0.0.0/0`, protocol TCP, destination port `80`, then the same for port `443`. (The script opens the server's own firewall. This cloud-level rule can only be set in the console.)
-2. **Create a deploy key** on your computer and allow it on the server:
-   ```bash
-   ssh-keygen -t ed25519 -f smstrading_deploy -N "" -C smstrading-deploy
-   ssh-copy-id -i smstrading_deploy.pub ubuntu@<server-ip>    # user is "opc" on Oracle Linux
-   ssh-keyscan <server-ip>                                    # copy this output for ORACLE_HOST_KEY
-   ```
-3. In GitHub, go to **Settings > Secrets and variables > Actions** and add these secrets:
-   - `ORACLE_HOST`: the server's public IP
-   - `ORACLE_USER`: `ubuntu` (or `opc` on Oracle Linux)
-   - `ORACLE_SSH_KEY`: the whole contents of the `smstrading_deploy` file (the private key)
-   - `ORACLE_HOST_KEY` (recommended): the `ssh-keyscan` output
-   - Optional **variables**: `APP_DOMAIN`, if you have your own domain pointed at the server (otherwise the site is at `https://<ip-with-dashes>.sslip.io`), and `APP_PORT`, if 3000 is taken.
-4. Go to **Actions > Test and deploy > Run workflow**. The run summary shows the site address.
+Optional: set `APP_DOMAIN` (your own domain, pointed at the server) or `APP_PORT` (if 3000 is taken) under the **Variables** tab. You can also set `ORACLE_HOST_KEY` to pin the server's SSH host key.
 
-### Settings, texting and day-to-day
+### App settings (also in GitHub)
 
-On the server:
+Add these as **secrets**, then run the workflow again. Every deploy copies them to the server. Leave one out to keep the value already there.
 
-```bash
-smstrading config      # edit settings (SMS provider, Android or Telnyx keys, market data), then restarts
-smstrading sms-setup   # Android gateway: register this server for incoming texts (run once)
-smstrading status      # is it running?
-smstrading logs        # live log (signup codes show up here while SMS_PROVIDER=console)
-```
+| Secret | Example |
+|---|---|
+| `SMS_PROVIDER` | `android` (or `telnyx`; `console` = no real texts) |
+| `SMS_NUMBER` | `+15551234567` (the number users text) |
+| `ANDROID_SMS_USERNAME`, `ANDROID_SMS_PASSWORD` | from the app's **Cloud Server** screen |
+| `ANDROID_SMS_SIGNING_KEY` | the signing key you set in the app's webhook settings |
+| `TELNYX_API_KEY`, `TELNYX_FROM_NUMBER`, `TELNYX_MESSAGING_PROFILE_ID`, `TELNYX_PUBLIC_KEY` | if you use Telnyx |
+| `MARKET_DATA`, `ALPACA_DATA_KEY`, `ALPACA_DATA_SECRET` | `alpaca` plus keys, for real prices |
+| `APP_NAME` | the name shown on the site |
 
-Back up `/opt/smstrading/data` regularly once you have real users.
+With `SMS_PROVIDER=android`, each deploy also registers the server with the phone app for incoming texts, so there's nothing to run by hand. Values can't contain spaces, quotes, `$` or backslashes.
+
+If you ever do log into the server, `smstrading status`, `smstrading logs` and `smstrading config` are there too. Back up `/opt/smstrading/data` once you have real users.
 
 ## Before taking real users: legal
 

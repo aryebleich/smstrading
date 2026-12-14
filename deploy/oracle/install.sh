@@ -11,7 +11,9 @@
 #     nothing web-related is touched and you get a snippet for your existing web server
 #   - an app port that's already taken stops the deploy instead of clashing
 #
-# Usage (as root):  install.sh <release.tar.gz> <release-id> <domain>
+# Usage (as root):  install.sh <release.tar.gz> <release-id> <domain> [settings-file|-]
+# The optional settings file ("-" = stdin) holds KEY=VALUE app settings sent from
+# GitHub secrets; non-empty values replace the ones on the server.
 # GitHub Actions runs this on every deploy. Running it again is safe.
 set -euo pipefail
 
@@ -23,6 +25,9 @@ PORT=${APP_PORT:-3000}
 MEMORY_LIMIT=${MEMORY_LIMIT:-1G}   # total for the app + its HTTPS server
 NODE_MAJOR=22
 CADDY_VERSION=2.10.2
+SETTING_KEYS=" APP_NAME SMS_PROVIDER SMS_NUMBER ANDROID_SMS_URL ANDROID_SMS_USERNAME ANDROID_SMS_PASSWORD ANDROID_SMS_SIGNING_KEY TELNYX_API_KEY TELNYX_FROM_NUMBER TELNYX_MESSAGING_PROFILE_ID TELNYX_PUBLIC_KEY MARKET_DATA ALPACA_DATA_KEY ALPACA_DATA_SECRET "
+# Characters allowed in setting values (keeps the env file safe for systemd and bash).
+SETTING_VALUE_RE='^[A-Za-z0-9._:/@+=,%^*?#!-]+$'
 CADDY_BIN=$BASE/bin/caddy
 CADDY_SERVICE=$APP-caddy
 CADDYFILE=$ENV_DIR/Caddyfile
@@ -106,6 +111,48 @@ CONF
   chmod 600 $ENV_FILE
   # The deploy owns the port and the public address; keep them in step.
   sed -i -e "s|^PORT=.*|PORT=$PORT|" -e "s|^PUBLIC_URL=.*|PUBLIC_URL=https://$domain|" $ENV_FILE
+}
+
+apply_settings() {
+  local src=$1 line key value count=0 tmp
+  declare -A new=()
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    [[ -z $line || $line == \#* ]] && continue
+    key=${line%%=*}
+    value=${line#*=}
+    [[ $SETTING_KEYS == *" $key "* ]] || die "Unknown setting: $key"
+    [[ -z $value ]] && continue # empty = keep the value already on the server
+    [[ $value =~ $SETTING_VALUE_RE ]] || die "Setting $key contains a space, quote, \$ or backslash, which isn't allowed."
+    new[$key]=$value
+    count=$((count + 1))
+  done <"$src"
+  ((count)) || return 0
+  tmp=$(mktemp "$ENV_DIR/env.XXXXXX")
+  while IFS= read -r line || [[ -n $line ]]; do
+    key=${line%%=*}
+    if [[ $line != \#* && -n ${new[$key]+set} ]]; then
+      echo "$key=${new[$key]}"
+      unset "new[$key]"
+    else
+      echo "$line"
+    fi
+  done <"$ENV_FILE" >"$tmp"
+  for key in "${!new[@]}"; do echo "$key=${new[$key]}"; done >>"$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" "$ENV_FILE"
+  log "Applied $count setting(s) from GitHub"
+}
+
+register_android_webhook() {
+  grep -q '^SMS_PROVIDER=android$' $ENV_FILE || return 0
+  log "Registering this server with the Android SMS gateway for incoming texts"
+  # shellcheck source=/dev/null
+  if ! (set -a && . $ENV_FILE && set +a && cd $BASE/current &&
+    $BASE/node/bin/node --no-warnings=ExperimentalWarning scripts/setup-android-webhook.js); then
+    echo "!!! Could not register with the Android SMS gateway. Check the ANDROID_SMS_* settings."
+    echo "!!! The site works, but incoming texts won't arrive until this succeeds."
+  fi
 }
 
 port_in_use() { ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .; }
@@ -332,6 +379,14 @@ main() {
   local tarball=${1:?usage: install.sh <release.tar.gz> <release-id> <domain>}
   local release=${2:?release id required}
   local domain=${3:?domain required}
+  local settings=${4:-}
+  # Read settings first: later steps (npm, etc.) must not consume stdin.
+  local settings_file=""
+  if [[ -n $settings ]]; then
+    settings_file=$(mktemp)
+    trap 'rm -f "$settings_file"' EXIT
+    if [[ $settings == - ]]; then cat >"$settings_file"; else cat "$settings" >"$settings_file"; fi
+  fi
   [[ $(id -u) == 0 ]] || die "Run as root (sudo)."
   [[ $release =~ ^[A-Za-z0-9._-]+$ ]] || die "Bad release id"
   [[ $domain =~ ^[A-Za-z0-9.-]+$ ]] || die "Bad domain"
@@ -339,6 +394,7 @@ main() {
   ensure_user
   install_node
   ensure_env_file "$domain"
+  [[ -n $settings_file ]] && apply_settings "$settings_file"
   check_app_port
   install_release "$tarball" "$release"
   write_slice
@@ -352,6 +408,7 @@ main() {
   else
     https_snippet "$domain" "Something else on this server already uses port 80/443 (left untouched)."
   fi
+  register_android_webhook
   rm -f "$tarball"
   log "Done. Manage it with: smstrading status | logs | config | restart"
 }

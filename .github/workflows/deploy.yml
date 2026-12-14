@@ -32,17 +32,33 @@ jobs:
     environment: production
     env:
       ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
-      ORACLE_USER: ${{ secrets.ORACLE_USER }}
       ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      ORACLE_USER: ${{ secrets.ORACLE_USER || vars.ORACLE_USER }}
       ORACLE_HOST_KEY: ${{ secrets.ORACLE_HOST_KEY }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN }}
       APP_PORT: ${{ vars.APP_PORT || '3000' }}
+      # App settings, copied to the server on every deploy. Each can be a secret or a variable.
+      # Leave one unset to keep the value already on the server.
+      APP_NAME: ${{ secrets.APP_NAME || vars.APP_NAME }}
+      SMS_PROVIDER: ${{ secrets.SMS_PROVIDER || vars.SMS_PROVIDER }}
+      SMS_NUMBER: ${{ secrets.SMS_NUMBER || vars.SMS_NUMBER }}
+      ANDROID_SMS_URL: ${{ secrets.ANDROID_SMS_URL || vars.ANDROID_SMS_URL }}
+      ANDROID_SMS_USERNAME: ${{ secrets.ANDROID_SMS_USERNAME }}
+      ANDROID_SMS_PASSWORD: ${{ secrets.ANDROID_SMS_PASSWORD }}
+      ANDROID_SMS_SIGNING_KEY: ${{ secrets.ANDROID_SMS_SIGNING_KEY }}
+      TELNYX_API_KEY: ${{ secrets.TELNYX_API_KEY }}
+      TELNYX_FROM_NUMBER: ${{ secrets.TELNYX_FROM_NUMBER || vars.TELNYX_FROM_NUMBER }}
+      TELNYX_MESSAGING_PROFILE_ID: ${{ secrets.TELNYX_MESSAGING_PROFILE_ID || vars.TELNYX_MESSAGING_PROFILE_ID }}
+      TELNYX_PUBLIC_KEY: ${{ secrets.TELNYX_PUBLIC_KEY }}
+      MARKET_DATA: ${{ secrets.MARKET_DATA || vars.MARKET_DATA }}
+      ALPACA_DATA_KEY: ${{ secrets.ALPACA_DATA_KEY }}
+      ALPACA_DATA_SECRET: ${{ secrets.ALPACA_DATA_SECRET }}
     steps:
       - name: Check deploy settings
         id: check
         run: |
-          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_USER" ] || [ -z "$ORACLE_SSH_KEY" ]; then
-            echo "::warning::Deploy skipped: set the ORACLE_HOST, ORACLE_USER and ORACLE_SSH_KEY secrets. See README > Deploy."
+          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_SSH_KEY" ]; then
+            echo "::warning::Deploy skipped: add the ORACLE_HOST and ORACLE_SSH_KEY secrets. See README > Deploy."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -55,15 +71,33 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
+          umask 077
+          mkdir -p ~/.ssh
+          # Accept the key however it was pasted (Windows line endings, missing final newline).
+          printf '%s\n' "$ORACLE_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          if ! ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null 2>&1; then
+            echo "::error::ORACLE_SSH_KEY is not a valid private key. Paste the whole .key file you use for the server, including the BEGIN and END lines (not the .pub file)."
+            exit 1
+          fi
           if [ -n "$ORACLE_HOST_KEY" ]; then
             printf '%s\n' "$ORACLE_HOST_KEY" > ~/.ssh/known_hosts
           else
-            echo "::notice::ORACLE_HOST_KEY not set; trusting the server's key on first sight. Set it to pin the key."
             ssh-keyscan -T 15 "$ORACLE_HOST" > ~/.ssh/known_hosts 2>/dev/null
           fi
+          SSH_OPTS=(-i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=20)
+
+          # Oracle images log in as "ubuntu" (Ubuntu) or "opc" (Oracle Linux); try both.
+          USER_NAME="$ORACLE_USER"
+          if [ -z "$USER_NAME" ]; then
+            for u in ubuntu opc; do
+              if ssh "${SSH_OPTS[@]}" "$u@$ORACLE_HOST" true 2>/dev/null; then USER_NAME=$u; break; fi
+            done
+          fi
+          if [ -z "$USER_NAME" ]; then
+            echo "::error::Could not log in to $ORACLE_HOST as ubuntu or opc with ORACLE_SSH_KEY. Check the IP, that this key is the one for that server, and that port 22 is open."
+            exit 1
+          fi
+          echo "Logging in as $USER_NAME"
 
           # No domain of your own? <ip-with-dashes>.sslip.io points at the server's IP and gets a real HTTPS certificate.
           DOMAIN="$APP_DOMAIN"
@@ -71,11 +105,19 @@ jobs:
             if [[ "$ORACLE_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then DOMAIN="${ORACLE_HOST//./-}.sslip.io"; else DOMAIN="$ORACLE_HOST"; fi
           fi
 
+          for k in APP_NAME SMS_PROVIDER SMS_NUMBER ANDROID_SMS_URL ANDROID_SMS_USERNAME ANDROID_SMS_PASSWORD \
+                   ANDROID_SMS_SIGNING_KEY TELNYX_API_KEY TELNYX_FROM_NUMBER TELNYX_MESSAGING_PROFILE_ID \
+                   TELNYX_PUBLIC_KEY MARKET_DATA ALPACA_DATA_KEY ALPACA_DATA_SECRET; do
+            printf '%s=%s\n' "$k" "${!k}"
+          done > settings.env
+
           RELEASE="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
           git archive --format=tar.gz -o release.tgz HEAD
-          SSH="ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=20"
-          scp -i ~/.ssh/deploy_key -o BatchMode=yes release.tgz deploy/oracle/install.sh "$ORACLE_USER@$ORACLE_HOST:/tmp/"
-          $SSH "$ORACLE_USER@$ORACLE_HOST" \
-            "sudo APP_PORT=$(printf %q "$APP_PORT") bash /tmp/install.sh /tmp/release.tgz $(printf %q "$RELEASE") $(printf %q "$DOMAIN") && rm -f /tmp/install.sh"
+          scp "${SSH_OPTS[@]}" release.tgz deploy/oracle/install.sh "$USER_NAME@$ORACLE_HOST:/tmp/"
+          # Settings go over stdin so they never sit in a file on the server outside /etc/smstrading.
+          ssh "${SSH_OPTS[@]}" "$USER_NAME@$ORACLE_HOST" \
+            "sudo APP_PORT=$(printf %q "$APP_PORT") bash /tmp/install.sh /tmp/release.tgz $(printf %q "$RELEASE") $(printf %q "$DOMAIN") - && rm -f /tmp/install.sh" \
+            < settings.env
+          rm -f settings.env ~/.ssh/deploy_key
 
-          echo "### Deployed to https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Your site: https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
