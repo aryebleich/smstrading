@@ -28,7 +28,7 @@ function cookie(req, name) {
 }
 
 export function createApp(ctx) {
-  const { db, config, sms } = ctx;
+  const { db, config } = ctx;
   ctx.pendingConsent ??= new Map(); // phone -> form details until the code is verified
   const app = express();
   app.set('trust proxy', 1);
@@ -61,7 +61,7 @@ export function createApp(ctx) {
 
   app.get('/api/config', (req, res) => {
     res.json({
-      appName: config.appName, dev: config.dev, smsLive: sms.live, smsNumber: config.sms.number || null,
+      appName: config.appName, dev: config.dev, smsLive: ctx.sms.live, smsNumber: config.sms.number || null,
       consent: {
         service: consentText('service-web-v1', { appName: config.appName }).text,
         marketing: consentText('marketing-web-v1', { appName: config.appName }).text,
@@ -188,22 +188,35 @@ export function createApp(ctx) {
     res.json({ ok: true });
   });
 
-  // --- Inbound texts from the SMS provider (Android gateway or Telnyx) arrive here.
-  app.post('/sms/inbound', async (req, res) => {
+  // --- Webhooks from the SMS provider: incoming texts and delivery receipts. Every request must
+  // carry a valid provider signature (the mock provider has none and is never live).
+  const webhook = async (req, res) => {
+    const sms = ctx.sms;
     if (sms.live && !sms.verify(req)) {
-      if (!config.dev || sms.canVerify) return res.status(403).send('Invalid signature');
+      ctx.log.warn('sms_webhook_bad_signature', { provider: sms.name });
+      return res.status(403).send('Invalid signature');
+    }
+    const status = sms.parseStatus?.(req);
+    if (status) {
+      res.sendStatus(200);
+      ctx.outbound.applyStatus(status);
+      return;
     }
     const msg = sms.parseInbound(req);
-    res.sendStatus(200); // acknowledge right away so the provider doesn't retry
+    // Twilio expects TwiML back; an empty response means "no reply here" (we reply through the API).
+    if (sms.name === 'twilio') res.type('text/xml').send('<Response/>');
+    else res.sendStatus(200); // acknowledge right away so the provider doesn't retry
     if (!msg) return;
     // Providers retry webhooks; never act on the same text twice.
-    if (msg.id && db.prepare('INSERT OR IGNORE INTO inbound_seen (id, at) VALUES (?, ?)').run(msg.id, Date.now()).changes === 0) return;
+    if (msg.id && db.prepare('INSERT OR IGNORE INTO inbound_seen (id, at) VALUES (?, ?)').run(`${sms.name}:${msg.id}`, ctx.now()).changes === 0) return;
     try {
       await handleInbound(ctx, msg);
     } catch (err) {
       ctx.log.error('sms_inbound_failed', { err });
     }
-  });
+  };
+  app.post('/sms/inbound', rateLimit(ctx.limiter, { name: 'sms-webhook', max: 600, windowMs: 60_000 }), webhook);
+  app.post('/sms/status', rateLimit(ctx.limiter, { name: 'sms-webhook', max: 600, windowMs: 60_000 }), webhook);
 
   // --- Development-only phone simulator (no SMS provider needed).
   if (config.dev) {
@@ -213,7 +226,7 @@ export function createApp(ctx) {
     });
     app.get('/api/dev/outbox', (req, res) => {
       const phone = normalizePhone(req.query.phone);
-      res.json((sms.outbox || []).filter((m) => !phone || m.to === phone).slice(-20));
+      res.json((ctx.sms.outbox || []).filter((m) => !phone || m.to === phone).slice(-20));
     });
   }
 

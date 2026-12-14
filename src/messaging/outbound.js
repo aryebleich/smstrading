@@ -99,7 +99,13 @@ export function createOutbound(ctx) {
       log.warn('sms_content_refused', { kind: m.kind, reason: problems.join('; ') });
       return { ...block('content'), problems };
     }
-    const body = withRiskNotes(m.body, { riskLine: rules.riskLine, symbols: m.symbols ?? [] });
+    let body = withRiskNotes(m.body, { riskLine: rules.riskLine, symbols: m.symbols ?? [] });
+    const p0 = provider();
+    if (m.media?.length && !p0.supportsMms) {
+      // Plain-SMS carriers (the Android gateway): send the picture as a link instead.
+      body = `${body}\n${m.media[0]}`;
+      m.media = undefined;
+    }
 
     const quiet = { startHour: settings.get('quiet_start_hour'), endHour: settings.get('quiet_end_hour') };
     if (rules.quiet && !m.ignoreQuiet && isQuiet(ctx.now(), member?.tz, quiet)) {
@@ -122,7 +128,8 @@ export function createOutbound(ctx) {
     }
 
     try {
-      const res = await p.send(m.to, body, { media: m.media });
+      const statusCallback = p.live ? `${ctx.config.publicUrl}/sms/status` : undefined;
+      const res = await p.send(m.to, body, { media: m.media, statusCallback });
       if (p.live) addSpend.run(today(ctx.now()), cost, segments);
       const id = record('out', m, 'sent', { segments, cost: p.live ? cost : 0, providerId: res?.id ?? null });
       return { status: 'sent', id, segments };
@@ -154,5 +161,22 @@ export function createOutbound(ctx) {
     return record('in', { from, kind, memberId }, 'received', { segments });
   }
 
-  return { send, flushDeferred, recordInbound };
+  /** Delivery receipt from the provider: update the message row (and the real cost when given). */
+  function applyStatus({ providerMessageId, status, errorCode = null, costUsd = null }) {
+    if (!providerMessageId || !['sent', 'delivered', 'failed'].includes(status)) return 0;
+    const row = db.prepare('SELECT id, cost_microusd, at, status FROM messages WHERE provider = ? AND provider_message_id = ?')
+      .get(provider().name, String(providerMessageId));
+    if (!row || row.status === 'delivered' && status === 'sent') return 0; // receipts can arrive out of order
+    let cost = row.cost_microusd;
+    if (costUsd != null) {
+      cost = Math.round(costUsd * 1e6);
+      db.prepare('UPDATE spend_daily SET cost_microusd = MAX(0, cost_microusd + ?) WHERE day = ?').run(cost - row.cost_microusd, today(row.at));
+    }
+    db.prepare('UPDATE messages SET status = ?, error_code = ?, cost_microusd = ?, updated_at = ? WHERE id = ?')
+      .run(status, errorCode ? String(errorCode).slice(0, 40) : null, cost, ctx.now(), row.id);
+    if (status === 'failed') log.warn('sms_delivery_failed', { code: errorCode });
+    return 1;
+  }
+
+  return { send, flushDeferred, recordInbound, applyStatus };
 }

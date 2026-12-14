@@ -17,15 +17,22 @@ export function telnyxProvider({ apiKey, from, messagingProfileId, publicKey }, 
     live: true,
     canVerify: Boolean(verifyKey),
 
-    async send(to, body) {
+    supportsMms: true,
+
+    async send(to, body, { media, statusCallback } = {}) {
       const msg = { from, to, text: body };
       if (messagingProfileId) msg.messaging_profile_id = messagingProfileId;
+      if (media?.length) msg.media_urls = media;
+      if (statusCallback) msg.webhook_url = statusCallback;
       const res = await fetchImpl('https://api.telnyx.com/v2/messages', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(msg),
       });
-      if (!res.ok) throw new Error(`Telnyx send failed: ${res.status} ${await res.text()}`);
+      const json = await res.json().catch(() => ({}));
+      // Never put the response text in the error: it can echo the message body.
+      if (!res.ok) throw Object.assign(new Error(`Telnyx send failed: ${res.status}`), { code: json.errors?.[0]?.code ?? res.status });
+      return { id: json.data?.id ?? null };
     },
 
     /** Ed25519 signature over `${timestamp}|${rawBody}`, 5-minute tolerance. */
@@ -42,7 +49,21 @@ export function telnyxProvider({ apiKey, from, messagingProfileId, publicKey }, 
     parseInbound(req) {
       const d = req.body?.data;
       if (d?.event_type !== 'message.received' || !d.payload?.from?.phone_number) return null;
-      return { id: d.payload.id || d.id || null, from: d.payload.from.phone_number, body: d.payload.text ?? '' };
+      const media = (d.payload.media ?? []).map((m) => m.url).filter(Boolean);
+      return { id: d.payload.id || d.id || null, from: d.payload.from.phone_number, body: d.payload.text ?? '', media };
+    },
+
+    /** Delivery receipts: message.sent / message.finalized, with the real cost when Telnyx knows it. */
+    parseStatus(req) {
+      const d = req.body?.data;
+      if (!['message.sent', 'message.finalized'].includes(d?.event_type) || !d.payload?.id) return null;
+      const st = d.payload.to?.[0]?.status;
+      const status = st === 'delivered' ? 'delivered' : ['delivery_failed', 'sending_failed', 'delivery_unconfirmed'].includes(st) ? 'failed' : 'sent';
+      const cost = Number(d.payload.cost?.amount);
+      return {
+        providerMessageId: d.payload.id, status, errorCode: d.payload.errors?.[0]?.code ?? null,
+        costUsd: d.payload.cost?.currency === 'USD' && Number.isFinite(cost) ? cost : null,
+      };
     },
   };
 }

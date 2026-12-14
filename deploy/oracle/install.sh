@@ -25,7 +25,7 @@ PORT=${APP_PORT:-3000}
 MEMORY_LIMIT=${MEMORY_LIMIT:-1G}   # total for the app + its HTTPS server
 NODE_MAJOR=22
 CADDY_VERSION=2.10.2
-SETTING_KEYS=" APP_NAME SMS_PROVIDER SMS_NUMBER ANDROID_SMS_URL ANDROID_SMS_USERNAME ANDROID_SMS_PASSWORD ANDROID_SMS_SIGNING_KEY TELNYX_API_KEY TELNYX_FROM_NUMBER TELNYX_MESSAGING_PROFILE_ID TELNYX_PUBLIC_KEY MARKET_DATA ALPACA_DATA_KEY ALPACA_DATA_SECRET "
+SETTING_KEYS=" APP_NAME SMS_PROVIDER SMS_NUMBER ANDROID_SMS_URL ANDROID_SMS_USERNAME ANDROID_SMS_PASSWORD ANDROID_SMS_SIGNING_KEY TELNYX_API_KEY TELNYX_FROM_NUMBER TELNYX_MESSAGING_PROFILE_ID TELNYX_PUBLIC_KEY MARKET_DATA ALPACA_DATA_KEY ALPACA_DATA_SECRET TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER TWILIO_MESSAGING_SERVICE_SID STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET ADMIN_PASSWORD ANTHROPIC_API_KEY IMPORT_SECRET "
 # Characters allowed in setting values (keeps the env file safe for systemd and bash).
 SETTING_VALUE_RE='^[A-Za-z0-9._:/@+=,%^*?#!-]+$'
 CADDY_BIN=$BASE/bin/caddy
@@ -87,10 +87,11 @@ PORT=$PORT
 PUBLIC_URL=https://$domain
 APP_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 DB_PATH=$BASE/data/smstrading.db
-APP_NAME=TextTrade
+APP_NAME=Tickerline
 
-# Texting: console (no real texts), android, or telnyx. See README.
-SMS_PROVIDER=console
+# Texting: mock (no real texts), android, telnyx or twilio. Even with a real provider nothing is
+# sent until Admin -> Sending is turned on.
+SMS_PROVIDER=mock
 SMS_NUMBER=
 ANDROID_SMS_URL=https://api.sms-gate.app/3rdparty/v1
 ANDROID_SMS_USERNAME=
@@ -100,6 +101,23 @@ TELNYX_API_KEY=
 TELNYX_FROM_NUMBER=
 TELNYX_MESSAGING_PROFILE_ID=
 TELNYX_PUBLIC_KEY=
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_FROM_NUMBER=
+TWILIO_MESSAGING_SERVICE_SID=
+
+# Billing: Stripe TEST keys only (sk_test_...). Live keys are refused.
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+
+# Admin login (/admin). Empty = admin disabled.
+ADMIN_PASSWORD=
+
+# AI assistant (off by default in Admin, with a \$0 cap).
+ANTHROPIC_API_KEY=
+
+# Brightolio member move: shared secret that signs the export file.
+IMPORT_SECRET=
 
 # Prices: sim (fake) or alpaca (real quotes).
 MARKET_DATA=sim

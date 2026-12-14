@@ -4,20 +4,27 @@ export function loadConfig(env = process.env) {
   if (!appSecret) throw new Error('APP_SECRET must be set in production');
   return {
     dev,
-    appName: env.APP_NAME || 'TextTrade',
+    appName: env.APP_NAME || 'Tickerline',
     port: Number(env.PORT) || 3000,
     publicUrl: (env.PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, ''),
     appSecret,
     dbPath: env.DB_PATH || 'data/smstrading.db',
     sms: {
-      provider: env.SMS_PROVIDER || 'console',
+      provider: env.SMS_PROVIDER || 'mock',
       // The number users text, shown on the website. For Android this is the phone's own number.
-      number: env.SMS_NUMBER || env.TELNYX_FROM_NUMBER || '',
+      number: env.SMS_NUMBER || env.TELNYX_FROM_NUMBER || env.TWILIO_FROM_NUMBER || '',
       android: {
         url: env.ANDROID_SMS_URL || 'https://api.sms-gate.app/3rdparty/v1',
         username: env.ANDROID_SMS_USERNAME || '',
         password: env.ANDROID_SMS_PASSWORD || '',
         signingKey: env.ANDROID_SMS_SIGNING_KEY || '',
+      },
+      twilio: {
+        accountSid: env.TWILIO_ACCOUNT_SID || '',
+        authToken: env.TWILIO_AUTH_TOKEN || '',
+        from: env.TWILIO_FROM_NUMBER || '',
+        messagingServiceSid: env.TWILIO_MESSAGING_SERVICE_SID || '',
+        publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),
       },
       telnyx: {
         apiKey: env.TELNYX_API_KEY || '',

@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import { androidProvider } from '../src/sms/android.js';
 import { telnyxProvider } from '../src/sms/telnyx.js';
 import { createSms } from '../src/sms/index.js';
+import { twilioProvider, twilioSignature } from '../src/sms/twilio.js';
 import { makeCtx, addUser } from './helpers.js';
 
 const PHONE = '+15551234567';
@@ -136,6 +137,114 @@ test('telnyx: signed trade flow works, forged webhooks rejected', async () => {
 test('provider config errors are clear', () => {
   assert.throws(() => createSms({ provider: 'telnyx', telnyx: {} }), /TELNYX_API_KEY, TELNYX_FROM_NUMBER/);
   assert.throws(() => createSms({ provider: 'android', android: { url: 'x' } }), /ANDROID_SMS_USERNAME, ANDROID_SMS_PASSWORD/);
-  assert.throws(() => createSms({ provider: 'twilio' }), /Unknown SMS_PROVIDER/);
+  assert.throws(() => createSms({ provider: 'twilio', twilio: {} }), /TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN/);
+  assert.throws(() => createSms({ provider: 'twilio', twilio: { accountSid: 'AC1', authToken: 't' } }), /TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID/);
+  assert.throws(() => createSms({ provider: 'carrier-pigeon' }), /Unknown SMS_PROVIDER/);
+  assert.equal(createSms({ provider: 'mock' }).live, false);
   assert.throws(() => telnyxProvider({ apiKey: 'k', from: 'f', publicKey: 'c2hvcnQ=' }), /Ed25519/);
+});
+
+// ---------- Twilio
+
+test('twilio: signature matches Twilio\'s documented example', () => {
+  // Reference vector from Twilio's own request-validation tests.
+  const sig = twilioSignature('12345', 'https://mycompany.com/myapp.php?foo=1&bar=2', {
+    CallSid: 'CA1234567890ABCDE', Caller: '+14158675309', Digits: '1234', From: '+14158675309', To: '+18005551212',
+  });
+  assert.equal(sig, 'RSOYDt4T1cUTdK1PDd93/VVr8B8=');
+});
+
+test('twilio: sends form-encoded with messaging service, MMS and status callback', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => { calls.push({ url, opts }); return new Response(JSON.stringify({ sid: 'SM1' }), { status: 201 }); };
+  const p = twilioProvider({ accountSid: 'AC1', authToken: 't', messagingServiceSid: 'MG1' }, { fetchImpl });
+  assert.deepEqual(await p.send(PHONE, 'hi', { media: ['https://x.test/c.png'], statusCallback: 'https://x.test/sms/status' }), { id: 'SM1' });
+  assert.equal(calls[0].url, 'https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json');
+  const form = new URLSearchParams(calls[0].opts.body);
+  assert.equal(form.get('MessagingServiceSid'), 'MG1');
+  assert.equal(form.get('From'), null);
+  assert.equal(form.get('MediaUrl'), 'https://x.test/c.png');
+  assert.equal(form.get('StatusCallback'), 'https://x.test/sms/status');
+});
+
+test('twilio: signed inbound and delivery receipts; forged rejected; errors never echo bodies', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push(new URLSearchParams(opts.body));
+    return new Response(JSON.stringify({ sid: `SM${calls.length}` }), { status: 201 });
+  };
+  const ctx = makeCtx({ now: Date.now });
+  ctx.settings.set('sending_enabled', true, 'test');
+  addUser(ctx);
+  await serve(ctx, async (base) => {
+    ctx.sms = twilioProvider({ accountSid: 'AC1', authToken: 'tok', from: '+15550009999', publicUrl: base }, { fetchImpl });
+    const post = async (path, params, sig) => {
+      const r = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Twilio-Signature': sig ?? twilioSignature('tok', base + path, params) },
+        body: new URLSearchParams(params).toString(),
+      });
+      await settle();
+      return r;
+    };
+    const r = await post('/sms/inbound', { MessageSid: 'SMin1', From: PHONE, To: '+15550009999', Body: 'PRICE AAPL', NumMedia: '0' });
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), '<Response/>');
+    assert.match(calls[0].get('Body'), /^AAPL \$/);
+    assert.equal((await post('/sms/inbound', { MessageSid: 'SMin2', From: PHONE, Body: 'BUY 1 AAPL' }, 'AAAA')).status, 403);
+
+    assert.equal((await post('/sms/status', { MessageSid: 'SM1', MessageStatus: 'delivered' })).status, 200);
+    assert.equal(ctx.db.prepare("SELECT status FROM messages WHERE provider_message_id = 'SM1'").get().status, 'delivered');
+    await post('/sms/status', { MessageSid: 'SM1', MessageStatus: 'sent' });
+    assert.equal(ctx.db.prepare("SELECT status FROM messages WHERE provider_message_id = 'SM1'").get().status, 'delivered', 'late "sent" does not undo "delivered"');
+  });
+
+  const failing = twilioProvider({ accountSid: 'AC1', authToken: 't', from: '+1' }, {
+    fetchImpl: async () => new Response(JSON.stringify({ code: 21610, message: 'secret body text here' }), { status: 400 }),
+  });
+  await assert.rejects(failing.send(PHONE, 'secret body text here'), (e) => e.code === 21610 && !e.message.includes('secret'));
+});
+
+test('telnyx: delivery receipt records the real cost', async () => {
+  const f = async () => new Response(JSON.stringify({ data: { id: 'tx1' } }), { status: 200 });
+  const { pub, sign } = telnyxKeys();
+  const ctx = makeCtx({ now: Date.now });
+  ctx.sms = telnyxProvider({ apiKey: 'KEY', from: '+15550009999', publicKey: pub }, { fetchImpl: f });
+  ctx.settings.set('sending_enabled', true, 'test');
+  addUser(ctx);
+  const r = await ctx.outbound.send({ to: PHONE, body: 'hello', kind: 'reply' });
+  assert.equal(r.status, 'sent');
+  await serve(ctx, async (base) => {
+    const raw = JSON.stringify({ data: { event_type: 'message.finalized', payload: { id: 'tx1', to: [{ status: 'delivered' }], cost: { amount: '0.0040', currency: 'USD' } } } });
+    assert.equal((await fetch(`${base}/sms/inbound`, { method: 'POST', headers: sign(raw), body: raw })).status, 200);
+  });
+  const row = ctx.db.prepare("SELECT status, cost_microusd FROM messages WHERE provider_message_id = 'tx1'").get();
+  assert.deepEqual({ ...row }, { status: 'delivered', cost_microusd: 4000 });
+  assert.equal(ctx.db.prepare('SELECT cost_microusd FROM spend_daily').get().cost_microusd, 4000);
+});
+
+test('android: MMS becomes a link; delivery and failure receipts update the log', async () => {
+  const f = fakeFetch();
+  const ctx = makeCtx({ now: Date.now });
+  ctx.sms = androidProvider({ url: 'https://gw.test', username: 'u', password: 'p', signingKey: 'k3y' }, { fetchImpl: f });
+  ctx.settings.set('sending_enabled', true, 'test');
+  addUser(ctx);
+  await ctx.outbound.send({ to: PHONE, body: 'AAPL 5-day chart', kind: 'reply', media: ['https://x.test/c/abc.png'] });
+  assert.equal(f.calls[0].body.textMessage.text, 'AAPL 5-day chart\nhttps://x.test/c/abc.png');
+  ctx.db.prepare("UPDATE messages SET provider_message_id = 'a1' WHERE direction = 'out'").run();
+  await serve(ctx, async (base) => {
+    const { raw, headers } = androidSigned({ event: 'sms:failed', payload: { messageId: 'a1', reason: 'RESULT_ERROR_GENERIC_FAILURE' } }, 'k3y');
+    assert.equal((await fetch(`${base}/sms/inbound`, { method: 'POST', headers, body: raw })).status, 200);
+  });
+  const row = ctx.db.prepare("SELECT status, error_code FROM messages WHERE provider_message_id = 'a1'").get();
+  assert.deepEqual({ ...row }, { status: 'failed', error_code: 'device_failed' });
+});
+
+test('mock: fixture numbers fail and the failure is logged without the body', async () => {
+  const ctx = makeCtx();
+  const { mockProvider } = await import('../src/sms/mock.js');
+  ctx.sms = mockProvider({ failNumbers: [PHONE] });
+  const r = await ctx.outbound.send({ to: PHONE, body: 'hello', kind: 'reply' });
+  assert.equal(r.status, 'failed');
+  assert.equal(ctx.db.prepare('SELECT error_code FROM messages').get().error_code, 'mock_fail');
 });

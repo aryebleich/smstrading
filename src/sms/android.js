@@ -17,13 +17,18 @@ export function androidProvider({ url, username, password, signingKey }, { fetch
     live: true,
     canVerify: Boolean(signingKey),
 
+    // The gateway sends plain SMS only; the outbound gate turns MMS into a text with a link.
+    supportsMms: false,
+
     async send(to, body) {
       const res = await fetchImpl(`${base}/message`, {
         method: 'POST',
         headers: { Authorization: auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ textMessage: { text: body }, phoneNumbers: [to] }),
       });
-      if (!res.ok) throw new Error(`Android SMS gateway send failed: ${res.status} ${await res.text()}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(`Android SMS gateway send failed: ${res.status}`), { code: res.status });
+      return { id: json.id ?? null };
     },
 
     /** The app signs webhooks with hex HMAC-SHA256(signingKey, rawBody + timestamp). */
@@ -42,15 +47,26 @@ export function androidProvider({ url, username, password, signingKey }, { fetch
       return { id: e.payload.messageId || e.id || null, from: e.payload.sender, body: e.payload.message ?? '' };
     },
 
+    parseStatus(req) {
+      const e = req.body;
+      const map = { 'sms:sent': 'sent', 'sms:delivered': 'delivered', 'sms:failed': 'failed' };
+      if (!map[e?.event] || !e.payload?.messageId) return null;
+      return { providerMessageId: e.payload.messageId, status: map[e.event], errorCode: e.payload.reason ? 'device_failed' : null };
+    },
+
     /** Register our inbound URL with the gateway (run once: npm run sms:setup). */
     async registerWebhook(webhookUrl) {
-      const res = await fetchImpl(`${base}/webhooks`, {
-        method: 'POST',
-        headers: { Authorization: auth, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: 'smstrading-inbound', url: webhookUrl, event: 'sms:received' }),
-      });
-      if (!res.ok) throw new Error(`Webhook registration failed: ${res.status} ${await res.text()}`);
-      return res.json().catch(() => ({}));
+      const out = [];
+      for (const [id, event] of [['smstrading-inbound', 'sms:received'], ['smstrading-delivered', 'sms:delivered'], ['smstrading-failed', 'sms:failed']]) {
+        const res = await fetchImpl(`${base}/webhooks`, {
+          method: 'POST',
+          headers: { Authorization: auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, url: webhookUrl, event }),
+        });
+        if (!res.ok) throw new Error(`Webhook registration failed for ${event}: ${res.status}`);
+        out.push(await res.json().catch(() => ({})));
+      }
+      return out;
     },
   };
 }
