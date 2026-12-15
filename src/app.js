@@ -9,6 +9,8 @@ import { createMember } from './members/members.js';
 import { parseAlert, describeAlert, MAX_ALERTS } from './members/alerts.js';
 import { validZone } from './compliance/quiet.js';
 import { SYMBOL_RE } from './market.js';
+import { BillingError, usd } from './billing/index.js';
+import { verifyStripeSignature } from './billing/stripe.js';
 import {
   hashSecret, checkSecret, encrypt, makeSessionToken, readSessionToken, randomCode, normalizePhone,
 } from './core/crypto.js';
@@ -40,6 +42,8 @@ export function createApp(ctx) {
   // Every route is rate limited per client IP; sensitive routes add tighter limits below.
   app.use(rateLimit(ctx.limiter, { name: 'global', max: 300, windowMs: 60_000 }));
   // Keep the raw body: webhook signatures are computed over the exact bytes received.
+  // Stripe events can be large; only that route gets a bigger body limit.
+  app.use('/stripe/webhook', express.json({ limit: '512kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.json({ limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
   app.use(express.static(publicDir));
@@ -211,6 +215,58 @@ export function createApp(ctx) {
     db.prepare('UPDATE users SET summary_am = COALESCE(?, summary_am), summary_pm = COALESCE(?, summary_pm), tz = COALESCE(?, tz) WHERE id = ?')
       .run(summaryAm === undefined ? null : summaryAm ? 1 : 0, summaryPm === undefined ? null : summaryPm ? 1 : 0, tz ?? null, req.user.id);
     res.json({ ok: true });
+  });
+
+  // --- Billing: prices come from Admin; the exact terms are shown before any payment.
+  app.get('/api/plans', (req, res) => {
+    const { plans, packs } = ctx.billing.forSale();
+    res.json({
+      paymentsReady: ctx.billing.stripeReady(),
+      testMode: true,
+      plans: plans.map((p) => ({
+        code: p.code, name: p.name, priceCents: p.price_cents, price: usd(p.price_cents), monthlyTexts: p.monthly_texts,
+        alerts: p.alert_limit, watchlist: p.watchlist_limit, aiQuestions: p.ai_questions, phoneLine: Boolean(p.phone_line),
+        terms: p.code === 'free' ? 'Free. No card needed.' : ctx.billing.terms('plan', p),
+      })),
+      packs: packs.map((p) => ({ code: p.code, name: p.name, texts: p.texts, priceCents: p.price_cents, price: usd(p.price_cents), terms: ctx.billing.terms('pack', p) })),
+    });
+  });
+
+  app.get('/api/billing', requireUser, (req, res) => res.json(ctx.billing.summaryFor(req.user.id)));
+
+  app.post('/api/billing/checkout', requireUser, rateLimit(ctx.limiter, { name: 'checkout', max: 10, windowMs: 15 * 60_000 }), async (req, res) => {
+    try {
+      res.json(await ctx.billing.checkout(req.user, req.body));
+    } catch (err) {
+      if (err instanceof BillingError) return res.status(400).json({ error: err.message });
+      ctx.log.error('checkout_failed', { err });
+      res.status(502).json({ error: 'Payments are unavailable right now. You have not been charged.' });
+    }
+  });
+
+  // One click, no questions, no retention screens.
+  app.post('/api/billing/cancel', requireUser, async (req, res) => {
+    try {
+      const message = await ctx.billing.cancelForMember(req.user.id, 'web');
+      res.json({ ok: true, message: message ?? 'You have no plan to cancel.' });
+    } catch (err) {
+      ctx.log.error('cancel_failed', { err });
+      ctx.audit.record(`member:${req.user.id}`, 'cancel_needs_followup', 'web', {});
+      res.status(502).json({ error: 'We could not reach the payment system. Your request is saved and we will cancel within 1 business day.' });
+    }
+  });
+
+  app.post('/stripe/webhook', rateLimit(ctx.limiter, { name: 'stripe-webhook', max: 300, windowMs: 60_000 }), (req, res) => {
+    if (!verifyStripeSignature(req.rawBody, req.get('Stripe-Signature'), config.stripe.webhookSecret, ctx.now())) {
+      ctx.log.warn('stripe_bad_signature', {});
+      return res.status(400).json({ error: 'Invalid signature' });
+    }
+    try {
+      res.json({ received: true, result: ctx.billing.handleEvent(req.body) });
+    } catch (err) {
+      ctx.log.error('stripe_event_failed', { err });
+      res.status(500).json({ error: 'failed' }); // Stripe retries
+    }
   });
 
   // MMS chart pictures. The signed token is the only key: no member data in the URL.

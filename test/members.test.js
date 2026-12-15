@@ -125,6 +125,7 @@ test('alerts: set by text, fire once through the gate with the risk line, list a
   const u = addUser(ctx);
   ctx.db.prepare("UPDATE users SET tz = 'America/New_York' WHERE id = ?").run(u.id);
   ctx.consent.grant({ phone: PHONE, version: 'service-web-v1', source: 'web' });
+  ctx.billing.setPlan('free', { alert_limit: 4 }, 'test');
   const say = (b) => handleInbound(ctx, { from: PHONE, body: b });
   const price = (await ctx.market.getQuote('AAPL')).price;
 
@@ -132,6 +133,7 @@ test('alerts: set by text, fire once through the gate with the risk line, list a
   await say(`ALERT AAPL BELOW ${Math.floor(price / 2)}`);
   await say('ALERT AAPL NEWS');
   await say('ALERT AAPL EARNINGS');
+  assert.match((await say('ALERT KO NEWS')).reply, /Your plan allows 4 alerts/);
   assert.match((await say('ALERTS')).reply, /1\. AAPL above.*\n2\. AAPL below.*\n3\. AAPL news\n4\. AAPL earnings date/);
 
   const before = ctx.sms.sent.length;

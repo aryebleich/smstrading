@@ -71,3 +71,4 @@ section { scroll-margin-top: 72px; }
 .chips li { background: #eef2f7; border-radius: 999px; padding: 4px 10px; }
 .list { padding-left: 18px; }
 .link { background: none; border: 0; color: #b42318; cursor: pointer; font: inherit; padding: 0 4px; }
+.small { font-size: 0.85em; }

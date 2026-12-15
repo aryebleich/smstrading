@@ -10,6 +10,7 @@ import { createSms } from './sms/index.js';
 import { createBrokers } from './brokers/index.js';
 import { createConsent } from './compliance/consent.js';
 import { createOutbound } from './messaging/outbound.js';
+import { createBilling } from './billing/index.js';
 
 export function createContext(opts = {}) {
   const config = opts.config ?? loadConfig();
@@ -25,5 +26,6 @@ export function createContext(opts = {}) {
   ctx.brokerFor = createBrokers({ db, market: ctx.market, config, fetchImpl: ctx.fetchImpl });
   ctx.consent = createConsent(db, { now, appName: config.appName });
   ctx.outbound = createOutbound(ctx);
+  ctx.billing = createBilling(ctx);
   return ctx;
 }

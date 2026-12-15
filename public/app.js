@@ -87,9 +87,54 @@ async function loadDashboard() {
     : '<li class="muted">No alerts yet.</li>';
   $('#pref-am').checked = me.prefs.summaryAm;
   $('#pref-pm').checked = me.prefs.summaryPm;
+  loadBilling().catch(() => {});
   $('#referral').textContent = me.referralCode ? `Invite friends: ${location.origin}/?ref=${me.referralCode} (or they text JOIN ${me.referralCode}).` : '';
   return true;
 }
+
+async function loadPlans() {
+  const d = await api('/api/plans');
+  const loggedIn = !$('#dashboard').hidden;
+  const card = (item, kind) => `<div class="card price"><h3>${esc(item.name)}</h3>
+      <div class="amt">${item.priceCents === 0 ? 'Free' : esc(item.price)}${kind === 'plan' && item.priceCents ? '<span>/mo</span>' : ''}</div>
+      ${kind === 'plan' ? `<p>${item.monthlyTexts} texts a month, ${item.alerts} alerts, ${item.watchlist} on your watchlist${item.aiQuestions ? `, ${item.aiQuestions} learning questions` : ''}${item.phoneLine ? ', phone line' : ''}.</p>` : ''}
+      <p class="muted small">${esc(item.terms)}</p>
+      ${item.priceCents ? `<button class="btn" data-buy="${kind}:${esc(item.code)}:${item.priceCents}" ${d.paymentsReady ? '' : 'disabled'}>${kind === 'plan' ? `Subscribe for ${esc(item.price)}/month` : `Buy for ${esc(item.price)}`}</button>` : ''}
+    </div>`;
+  $('#plans').innerHTML = d.plans.map((p) => card(p, 'plan')).join('');
+  $('#packs').innerHTML = d.packs.map((p) => card(p, 'pack')).join('');
+  $('#packs-wrap').hidden = !d.packs.length;
+  if (!d.paymentsReady) $('#pricing-note').textContent += ' (Payments are not switched on yet.)';
+  else $('#pricing-note').textContent += ' Test mode: no real card is charged.';
+}
+$('#pricing').addEventListener('click', async (e) => {
+  const b = e.target.dataset.buy;
+  if (!b) return;
+  const [kind, code, cents] = b.split(':');
+  try {
+    const r = await api('/api/billing/checkout', { kind, code, confirmPriceCents: Number(cents) });
+    location.href = r.url;
+  } catch (err) {
+    if (err.status === 401) { location.hash = '#account'; return; }
+    alert(err.message);
+    loadPlans();
+  }
+});
+
+async function loadBilling() {
+  const b = await api('/api/billing');
+  const sub = b.subscription;
+  let text = `${b.plan.name} plan: ${b.usedThisMonth} of ${b.plan.monthlyTexts} texts used this month.`;
+  if (b.credits) text += ` ${b.credits} extra texts left.`;
+  if (sub?.cancelAtPeriodEnd) text += ` Cancelled; it stays on until ${new Date(sub.renewsOn).toLocaleDateString()}.`;
+  else if (sub && sub.status === 'active') text += ` Renews ${sub.renewsOn ? new Date(sub.renewsOn).toLocaleDateString() : 'monthly'} at ${money(sub.priceCents / 100)}.`;
+  $('#billing-summary').textContent = text;
+  $('#cancel-plan').hidden = !(sub && sub.status === 'active' && !sub.cancelAtPeriodEnd);
+}
+$('#cancel-plan').addEventListener('click', async () => {
+  try { $('#billing-msg').textContent = (await api('/api/billing/cancel', {})).message; } catch (err) { $('#billing-msg').textContent = err.message; }
+  loadBilling();
+});
 
 async function tool(fn) {
   $('#tools-error').textContent = '';
@@ -134,7 +179,8 @@ $('#sim-form').addEventListener('submit', async (e) => {
 (async () => {
   const cfg = await api('/api/config');
   document.querySelectorAll('[data-app-name]').forEach((el) => (el.textContent = cfg.appName));
-  document.title = `${cfg.appName}: trade stocks by text message`;
+  document.title = `${cfg.appName}: the stock market by text`;
+  loadPlans();
   window.smsNumber = cfg.smsNumber;
   // Show the exact consent wording the server records when the member agrees.
   document.querySelectorAll('[data-consent]').forEach((el) => { if (cfg.consent?.[el.dataset.consent]) el.textContent = cfg.consent[el.dataset.consent]; });

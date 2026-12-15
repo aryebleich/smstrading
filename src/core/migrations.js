@@ -185,4 +185,75 @@ export const MIGRATIONS = [
       at INTEGER NOT NULL
     );
   `,
+  // 5: billing: Admin-priced plans and text packs, subscriptions, text-credit ledger, monthly usage,
+  //    Stripe event dedupe. Prices start empty: nothing is for sale until the owner prices it in Admin.
+  `
+    CREATE TABLE plans (
+      code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      price_cents INTEGER,
+      monthly_texts INTEGER NOT NULL,
+      alert_limit INTEGER NOT NULL,
+      watchlist_limit INTEGER NOT NULL,
+      ai_questions INTEGER NOT NULL DEFAULT 0,
+      phone_line INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      sort INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO plans (code, name, price_cents, monthly_texts, alert_limit, watchlist_limit, ai_questions, phone_line, sort)
+    VALUES ('free', 'Free', 0, 100, 3, 10, 0, 0, 0),
+           ('pro', 'Pro', NULL, 1000, 25, 50, 50, 1, 1),
+           ('elite', 'Elite', NULL, 5000, 25, 100, 300, 1, 2);
+    CREATE TABLE packs (
+      code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      texts INTEGER NOT NULL,
+      price_cents INTEGER,
+      active INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO packs (code, name, texts, price_cents) VALUES ('t250', '250 texts', 250, NULL), ('t1000', '1,000 texts', 1000, NULL);
+    CREATE TABLE subscriptions (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      plan TEXT NOT NULL,
+      status TEXT NOT NULL,
+      price_cents INTEGER NOT NULL,
+      stripe_customer_id TEXT,
+      stripe_subscription_id TEXT,
+      current_period_end INTEGER,
+      cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE credits (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      texts INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      ref TEXT,
+      at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX credits_ref ON credits (reason, ref) WHERE ref IS NOT NULL;
+    CREATE TABLE usage_monthly (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      month TEXT NOT NULL,
+      texts INTEGER NOT NULL DEFAULT 0,
+      notified INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, month)
+    );
+    CREATE TABLE payments (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER,
+      kind TEXT NOT NULL,
+      code TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      stripe_ref TEXT UNIQUE,
+      at INTEGER NOT NULL
+    );
+    CREATE TABLE stripe_events (
+      id TEXT PRIMARY KEY,
+      at INTEGER NOT NULL
+    );
+  `,
 ];

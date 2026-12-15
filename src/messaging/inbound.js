@@ -25,10 +25,19 @@ export async function handleInbound(ctx, { from, body }) {
     if (user) {
       db.prepare('UPDATE users SET opted_out = 1 WHERE id = ?').run(user.id);
       db.prepare('DELETE FROM pending_orders WHERE user_id = ?').run(user.id);
-      if (kw.cancel) await ctx.billing?.cancelForMember?.(user.id, 'sms:CANCEL');
+    }
+    let cancelled = null;
+    if (user && kw.cancel) {
+      try {
+        cancelled = await ctx.billing?.cancelForMember?.(user.id, 'sms:CANCEL');
+      } catch (err) {
+        ctx.log.error('cancel_failed', { err });
+        cancelled = `We couldn't cancel your plan automatically; cancel at ${config.publicUrl}/#billing or we'll do it within 1 business day.`;
+        ctx.audit.record('sms', 'cancel_needs_followup', `member:${user.id}`, {});
+      }
     }
     ctx.audit.record('sms', 'opt_out', user ? `member:${user.id}` : 'non-member', { via: kw.cancel ? 'CANCEL' : 'STOP' });
-    return say(r.stop, 'optout_confirm');
+    return say(cancelled ? `${r.stop} ${cancelled}` : r.stop, 'optout_confirm');
   }
   if (kw?.type === 'start') {
     consent.optIn(phone, 'sms:START');
@@ -40,6 +49,11 @@ export async function handleInbound(ctx, { from, body }) {
   if (kw?.type === 'help') return say(r.help, 'help');
 
   if (consent.isOptedOut(phone)) return { reply: '' }; // silence until START
+
+  if (user && ctx.billing?.check(user.id) === 'quota') {
+    const notice = ctx.billing.quotaNotice(user.id);
+    return notice ? say(notice, 'notice') : { reply: '' };
+  }
 
   const reply = await handleCommand(ctx, phone, body);
   if (!reply) return { reply: '' };

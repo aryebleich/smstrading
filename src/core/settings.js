@@ -6,7 +6,7 @@ export const SCHEMA = {
   quiet_start_hour: { type: 'number', default: 21, min: 0, max: 23, integer: true, label: 'Quiet hours start (recipient local hour)' },
   quiet_end_hour: { type: 'number', default: 8, min: 0, max: 23, integer: true, label: 'Quiet hours end (recipient local hour)' },
   signup_by_text: { type: 'boolean', default: true, label: 'Allow sign-up by text' },
-  free_monthly_replies: { type: 'number', default: 100, min: 0, max: 100000, integer: true, label: 'Replies a month on the free plan' },
+  referral_bonus_texts: { type: 'number', default: 100, min: 0, max: 10000, integer: true, label: 'Bonus texts for both people when a referral pays' },
   ai_enabled: { type: 'boolean', default: false, label: 'AI assistant' },
   ai_monthly_cap_usd: { type: 'number', default: 0, min: 0, max: 100000, label: 'AI monthly spend cap (USD)' },
   live_trading_enabled: { type: 'boolean', default: false, label: 'Real-money trading through members\' own brokers' },

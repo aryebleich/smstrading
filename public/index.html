@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TextTrade: trade stocks by text message</title>
+  <title>Tickerline: the stock market by text</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="nav">
     <div class="wrap nav-inner">
-      <a class="brand" href="/"><span class="logo">▲</span> <span data-app-name>TextTrade</span></a>
+      <a class="brand" href="/"><span class="logo">▲</span> <span data-app-name>Tickerline</span></a>
       <nav>
         <a href="#how">How it works</a>
         <a href="#pricing">Pricing</a>
@@ -21,35 +21,34 @@
   <main>
     <section class="hero wrap">
       <div>
-        <h1>Trade stocks with a text message.</h1>
-        <p class="lead">No app to install. Text <code>BUY 5 AAPL</code>, confirm with your PIN, done. Start with $100,000 of paper money, then connect your own brokerage account when you're ready.</p>
+        <h1>The stock market, by text.</h1>
+        <p class="lead">Quotes, charts, alerts and market summaries by text message. No app. Practice with paper money, or trade in your own brokerage account with a PIN on every order.</p>
         <a href="#account" class="btn">Start free</a>
       </div>
       <div class="phone" aria-label="Example conversation">
-        <div class="bubble me">PRICE NVDA</div>
-        <div class="bubble them">NVDA $141.22</div>
+        <div class="bubble me">Q NVDA</div>
+        <div class="bubble them">NVDA $141.22 +1.84% Vol 182.3M</div>
+        <div class="bubble me">ALERT NVDA MOVE 5</div>
+        <div class="bubble them">Alert set: NVDA moves 5% in a day.</div>
         <div class="bubble me">BUY $500 NVDA</div>
         <div class="bubble them">BUY $500.00 of NVDA (paper) at about $141.22/sh. Reply YES &lt;PIN&gt; to confirm.</div>
-        <div class="bubble me">YES ••••</div>
-        <div class="bubble them">Bought 3.540574 NVDA @ $141.22 = $500.00.</div>
       </div>
     </section>
 
     <section id="how" class="wrap">
       <h2>How it works</h2>
       <div class="grid3">
-        <div class="card"><h3>1. Sign up</h3><p>Enter your mobile number and choose a PIN. We text you a code to prove the phone is yours.</p></div>
-        <div class="card"><h3>2. Text commands</h3><p><code>PRICE</code>, <code>BUY</code>, <code>SELL</code>, <code>PORTFOLIO</code>, <code>ORDERS</code>. Dollar amounts and fractional shares work too.</p></div>
-        <div class="card"><h3>3. Confirm with your PIN</h3><p>Every trade waits for <code>YES &lt;PIN&gt;</code>. Five wrong PINs lock trading, so a spoofed text can't trade for you.</p></div>
+        <div class="card"><h3>1. Sign up</h3><p>Here, or text <code>JOIN</code> to our number. Either way, you choose to get texts, and <code>STOP</code> ends them at once.</p></div>
+        <div class="card"><h3>2. Text commands</h3><p><code>Q AAPL</code>, <code>CHART AAPL</code>, <code>WATCH</code>, <code>ALERT AAPL ABOVE 200</code>, <code>SUMMARY AM ON</code>, <code>BUY</code>, <code>SELL</code>, <code>PORTFOLIO</code>.</p></div>
+        <div class="card"><h3>3. Confirm with your PIN</h3><p>Every trade waits for <code>YES &lt;PIN&gt;</code>. Five wrong PINs lock trading. Paper money is the default.</p></div>
       </div>
     </section>
 
     <section id="pricing" class="wrap">
       <h2>Pricing</h2>
-      <div class="grid2">
-        <div class="card price"><h3>Paper</h3><div class="amt">Free</div><p>$100,000 of virtual money. Practice trading by text with no risk.</p></div>
-        <div class="card price featured"><h3>Pro</h3><div class="amt">$9.99<span>/mo</span></div><p>Connect your own Alpaca brokerage account and trade real stocks by text. Your money stays in your account.</p></div>
-      </div>
+      <p class="muted" id="pricing-note">Every price is shown here before you pay. Cancel any time: one click, or text CANCEL.</p>
+      <div class="grid3" id="plans"></div>
+      <div id="packs-wrap" hidden><h3>Text packs</h3><div class="grid3" id="packs"></div></div>
     </section>
 
     <section id="account" class="wrap">
@@ -97,6 +96,13 @@
         <h3>Recent orders</h3>
         <table><thead><tr><th>When</th><th>Side</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Status</th></tr></thead><tbody id="orders"></tbody></table>
 
+        <div class="card" id="billing">
+          <h3>Your plan</h3>
+          <p id="billing-summary" class="muted"></p>
+          <button class="btn btn-ghost" id="cancel-plan" hidden>Cancel my plan</button>
+          <p class="muted" id="billing-msg"></p>
+        </div>
+
         <div class="card">
           <h3>Watchlist</h3>
           <ul class="chips" id="watchlist"></ul>
@@ -140,7 +146,7 @@
   </main>
 
   <footer class="wrap muted small">
-    <p><strong>Important:</strong> <span data-app-name>TextTrade</span> is software that sends orders to the brokerage account you choose. It does not hold customer funds, give investment advice, or recommend securities. Investing involves risk, including loss of principal. Brokerage services are provided by your broker. Paper trading results are simulated and do not reflect real trades.</p>
+    <p><strong>Important:</strong> <span data-app-name>Tickerline</span> is software that sends orders to the brokerage account you choose. It does not hold customer funds, give investment advice, or recommend securities. Investing involves risk, including loss of principal. Brokerage services are provided by your broker. Paper trading results are simulated and do not reflect real trades.</p>
   </footer>
   <script src="/app.js" type="module"></script>
 </body>

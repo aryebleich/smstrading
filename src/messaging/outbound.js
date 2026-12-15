@@ -8,7 +8,8 @@
 //                        and Admin -> Marketing on; business sends need consent for that business
 //   4. content           banned phrases / pump-style hype are refused; risk notes are added
 //   5. quiet hours       non-reply texts wait for the recipient's daytime (stored encrypted)
-//   6. daily spend cap   estimated cost of today's live sends may not pass the Admin cap
+//   6. plan allowance   members' replies/alerts count against their plan, then text-pack credits
+//   7. daily spend cap   estimated cost of today's live sends may not pass the Admin cap
 // Every decision is written to the messages table without the body.
 import crypto from 'node:crypto';
 import { encrypt, decrypt } from '../core/crypto.js';
@@ -22,6 +23,7 @@ export const KINDS = {
   otp: { consent: null, quiet: false, riskLine: false, whenOptedOut: false },
   help: { consent: null, quiet: false, riskLine: false, whenOptedOut: true },
   optout_confirm: { consent: null, quiet: false, riskLine: false, whenOptedOut: true },
+  notice: { consent: null, quiet: false, riskLine: false, whenOptedOut: false }, // e.g. the one "you ran out of texts" notice
   service: { consent: 'service', quiet: true, riskLine: true, whenOptedOut: false, ttlMs: 12 * 3600_000 },
   marketing: { consent: 'marketing', quiet: true, riskLine: true, whenOptedOut: false, ttlMs: 48 * 3600_000 },
   business: { consent: 'business', quiet: true, riskLine: true, whenOptedOut: false, ttlMs: 24 * 3600_000 },
@@ -119,6 +121,10 @@ export function createOutbound(ctx) {
       return { status: 'deferred', until: when, id: record('out', m, 'deferred', { reason: 'quiet_hours' }) };
     }
 
+    // Plan allowance: replies and alerts to members count; STOP/HELP/codes/notices never do.
+    const metered = m.memberId != null && ctx.billing && (m.kind === 'reply' || m.kind === 'service');
+    if (metered && ctx.billing.check(m.memberId) === 'quota') return block('quota');
+
     const { segments } = segmentInfo(body);
     const cost = costMicro(segments, m.media?.length);
     if (p.live) {
@@ -131,6 +137,7 @@ export function createOutbound(ctx) {
       const statusCallback = p.live ? `${ctx.config.publicUrl}/sms/status` : undefined;
       const res = await p.send(m.to, body, { media: m.media, statusCallback });
       if (p.live) addSpend.run(today(ctx.now()), cost, segments);
+      if (metered) ctx.billing.charge(m.memberId);
       const id = record('out', m, 'sent', { segments, cost: p.live ? cost : 0, providerId: res?.id ?? null });
       return { status: 'sent', id, segments };
     } catch (err) {
