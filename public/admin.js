@@ -35,7 +35,7 @@ $('#tabs').addEventListener('click', (e) => {
   if (!tab) return;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b === e.target));
   document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== tab));
-  run({ dash: loadDash, settings: loadSettings, prices: loadPrices, members: () => loadMembers(''), audit: loadAudit, businesses: loadBusinesses, consent: async () => {} }[tab]);
+  run({ dash: loadDash, settings: loadSettings, prices: loadPrices, members: () => loadMembers(''), audit: loadAudit, businesses: loadBusinesses, phone: loadClips, consent: async () => {} }[tab]);
 });
 
 async function loadDash() {
@@ -180,3 +180,28 @@ $('#businesses').addEventListener('click', (e) => {
 });
 
 start();
+
+async function loadClips() {
+  const rows = await api('/clips');
+  $('#clip-count').textContent = `${rows.filter((r) => r.recorded).length} of ${rows.length} recorded.`;
+  $('#clips').innerHTML = '<tr><th>English</th><th>Read in Yiddish</th><th>Recording</th></tr>' + rows.map((c) => `<tr>
+    <td>${esc(c.english)}</td><td dir="rtl">${esc(c.yiddish)}</td>
+    <td>${c.recorded ? '✓ recorded <button class="btn btn-small" data-clip-del="' + esc(c.key) + '">Delete</button>' : ''}
+      <input type="file" accept="audio/mpeg,audio/wav" data-clip="${esc(c.key)}"></td></tr>`).join('');
+}
+$('#clips').addEventListener('change', (e) => {
+  const key = e.target.dataset.clip;
+  const file = e.target.files?.[0];
+  if (!key || !file) return;
+  run(async () => {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    await api(`/clips/${encodeURIComponent(key)}`, { mime: file.type === 'audio/x-wav' ? 'audio/wav' : file.type, base64: btoa(bin) });
+    loadClips();
+  });
+});
+$('#clips').addEventListener('click', (e) => {
+  const key = e.target.dataset.clipDel;
+  if (key) run(async () => { await api(`/clips/${encodeURIComponent(key)}`, { remove: true }); loadClips(); });
+});

@@ -256,4 +256,29 @@ export const MIGRATIONS = [
       at INTEGER NOT NULL
     );
   `,
+  // 6: phone line: one row per call (state only, never recordings or transcripts) and the owner's
+  //    recorded Yiddish clips.
+  `
+    CREATE TABLE calls (
+      id TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      phone_hash TEXT NOT NULL,
+      member_id INTEGER,
+      lang TEXT NOT NULL DEFAULT 'en',
+      state TEXT NOT NULL,
+      data TEXT NOT NULL DEFAULT '{}',
+      steps INTEGER NOT NULL DEFAULT 0,
+      started_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX calls_started ON calls (started_at);
+    CREATE TABLE voice_clips (
+      key TEXT PRIMARY KEY,
+      id TEXT NOT NULL UNIQUE,
+      mime TEXT NOT NULL,
+      data BLOB NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    ALTER TABLE users ADD COLUMN phone_lang TEXT;
+  `,
 ];

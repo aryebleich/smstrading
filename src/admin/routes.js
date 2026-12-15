@@ -8,6 +8,7 @@ import { makeSessionToken, readSessionToken, normalizePhone } from '../core/cryp
 import { BillingError } from '../billing/index.js';
 import { dashboard } from './metrics.js';
 import { phoneHash } from '../messaging/outbound.js';
+import { clipAdmin } from '../voice/routes.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const mask = (phone) => `•••-•••-${String(phone).slice(-4)}`;
@@ -103,6 +104,18 @@ export function adminRouter(ctx) {
     const msgs = db.prepare('SELECT at, direction, kind, status, reason FROM messages WHERE phone_hash = ? ORDER BY id DESC LIMIT 50')
       .all(phoneHash(phone, config.appSecret));
     res.json({ phone: mask(phone), optedOut: ctx.consent.isOptedOut(phone), hasServiceConsent: ctx.consent.has(phone, 'service'), ...h, recentMessages: msgs });
+  });
+
+  const clips = clipAdmin(ctx);
+  r.get('/clips', (req, res) => res.json(clips.all()));
+  r.post('/clips/:key', (req, res) => {
+    try {
+      if (req.body?.remove) clips.remove(req.params.key);
+      else clips.save(req.params.key, req.body?.mime, req.body?.base64);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(err.status ?? 500).json({ error: err.message });
+    }
   });
 
   r.get('/audit', (req, res) => res.json(ctx.audit.recent(200)));

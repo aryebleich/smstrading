@@ -48,6 +48,7 @@
       <button data-tab="prices">Prices</button>
       <button data-tab="members">Members</button>
       <button data-tab="consent">Consent lookup</button>
+      <button data-tab="phone">Phone line</button>
       <button data-tab="businesses">Businesses</button>
       <button data-tab="audit">Audit log</button>
     </nav>
@@ -68,6 +69,12 @@
     <section data-panel="consent" hidden>
       <form id="consent-form" class="row"><input name="phone" placeholder="full phone number" required><button class="btn">Look up</button></form>
       <pre id="consent"></pre>
+    </section>
+    <section data-panel="phone" hidden>
+      <p class="muted">Turn the line on in "Switches &amp; limits" (Phone line, and Yiddish). Point your Twilio or Telnyx number's voice webhook to <code>POST /voice/incoming</code>.
+      For Yiddish, record each line below once (MP3 or WAV, a few seconds each). Anything not recorded is read in English.</p>
+      <p id="clip-count" class="muted"></p>
+      <table id="clips"></table>
     </section>
     <section data-panel="businesses" hidden><div id="businesses"></div></section>
     <section data-panel="audit" hidden><table id="audit"></table></section>

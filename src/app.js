@@ -12,6 +12,10 @@ import { SYMBOL_RE } from './market.js';
 import { BillingError, usd } from './billing/index.js';
 import { verifyStripeSignature } from './billing/stripe.js';
 import { adminRouter } from './admin/routes.js';
+import { voiceRouter } from './voice/routes.js';
+import { handleCall } from './voice/ivr.js';
+import { render } from './voice/twiml.js';
+import { clipKeys } from './voice/routes.js';
 import {
   hashSecret, checkSecret, encrypt, makeSessionToken, readSessionToken, randomCode, normalizePhone,
 } from './core/crypto.js';
@@ -50,8 +54,9 @@ export function createApp(ctx) {
   // Keep the raw body: webhook signatures are computed over the exact bytes received.
   // Stripe events can be large; only that route gets a bigger body limit.
   app.use('/stripe/webhook', express.json({ limit: '512kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
+  app.use('/admin/api/clips', express.json({ limit: '2.2mb' })); // recorded Yiddish clips (base64)
   app.use(express.json({ limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
-  app.use(express.urlencoded({ extended: false, limit: '20kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.static(publicDir));
 
   const authLimit = limiter(10, 15 * 60_000);
@@ -275,6 +280,7 @@ export function createApp(ctx) {
     }
   });
 
+  app.use('/voice', voiceRouter(ctx));
   app.use('/admin/api', adminRouter(ctx));
   app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
@@ -352,6 +358,11 @@ export function createApp(ctx) {
     app.post('/api/dev/sms', async (req, res) => {
       const { reply } = await handleInbound(ctx, { from: req.body.from, body: req.body.body });
       res.json({ reply });
+    });
+    // Phone-line simulator: { callId, from, digits?, speech? } -> the actions and the TwiML a carrier would get.
+    app.post('/api/dev/call', async (req, res) => {
+      const { actions, lang } = await handleCall(ctx, { callId: `dev-${req.body.callId}`, from: req.body.from, digits: req.body.digits, speech: req.body.speech, provider: 'mock' });
+      res.json({ actions, twiml: render(actions, { lang, base: config.publicUrl, clips: clipKeys(db) }) });
     });
     app.get('/api/dev/outbox', (req, res) => {
       const phone = normalizePhone(req.query.phone);
