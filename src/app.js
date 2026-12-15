@@ -16,6 +16,7 @@ import { voiceRouter } from './voice/routes.js';
 import { businessApiRouter, businessPublicRouter } from './business/routes.js';
 import { submitApplication, ApplicationError } from './members/applications.js';
 import { claimInfo, claim, ImportError } from './members/import.js';
+import { privacyPage, termsPage } from './legal.js';
 import { handleCall } from './voice/ivr.js';
 import { render } from './voice/twiml.js';
 import { clipKeys } from './voice/routes.js';
@@ -320,6 +321,9 @@ export function createApp(ctx) {
     } catch (err) { claimErr(res, err); }
   });
   app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
+  const legal = () => ({ appName: config.appName, support: ctx.settings.get('support_contact'), updated: '2026-12-15' });
+  app.get('/privacy', (req, res) => res.type('html').send(privacyPage(legal())));
+  app.get('/terms', (req, res) => res.type('html').send(termsPage(legal())));
 
   // MMS chart pictures. The signed token is the only key: no member data in the URL.
   app.get('/c/:token.png', rateLimit(ctx.limiter, { name: 'chart', max: 60, windowMs: 60_000 }), async (req, res) => {
