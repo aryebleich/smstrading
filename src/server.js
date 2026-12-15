@@ -2,6 +2,8 @@ import { createContext } from './context.js';
 import { createApp } from './app.js';
 import { runAlerts } from './members/alerts.js';
 import { runSummaries } from './members/summaries.js';
+import { purgeApplications } from './members/applications.js';
+import { purgeImports } from './members/import.js';
 
 const ctx = createContext();
 const { config, sms, market, log, db } = ctx;
@@ -19,6 +21,7 @@ const every = (ms, name, fn) => setInterval(() => fn().catch((err) => log.error(
 every(60_000, 'deferred', () => ctx.outbound.flushDeferred());
 every(120_000, 'alerts', () => runAlerts(ctx));
 every(60_000, 'summaries', () => runSummaries(ctx));
+every(3600_000, 'purge', async () => { purgeApplications(ctx); purgeImports(ctx); });
 
 app.listen(config.port, () => {
   log.info('started', { version: process.env.npm_package_version, provider: sms.name, kind: market.name });

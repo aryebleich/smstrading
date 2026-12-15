@@ -35,7 +35,7 @@ $('#tabs').addEventListener('click', (e) => {
   if (!tab) return;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b === e.target));
   document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== tab));
-  run({ dash: loadDash, settings: loadSettings, prices: loadPrices, members: () => loadMembers(''), audit: loadAudit, businesses: loadBusinesses, phone: loadClips, consent: async () => {} }[tab]);
+  run({ dash: loadDash, settings: loadSettings, prices: loadPrices, members: () => loadMembers(''), audit: loadAudit, businesses: loadBusinesses, phone: loadClips, move: loadMove, consent: async () => {} }[tab]);
 });
 
 async function loadDash() {
@@ -213,4 +213,23 @@ $('#clips').addEventListener('change', (e) => {
 $('#clips').addEventListener('click', (e) => {
   const key = e.target.dataset.clipDel;
   if (key) run(async () => { await api(`/clips/${encodeURIComponent(key)}`, { remove: true }); loadClips(); });
+});
+
+async function loadMove() {
+  const s = await api('/import');
+  $('#move-status').textContent = `${s.total} imported, ${s.claimed ?? 0} claimed.`;
+  const a = await api('/applications');
+  $('#apps-status').textContent = `Brokerage applications held (encrypted, auto-deleted after 7 days): ${a.reduce((n, r) => n + r.n, 0)}.`;
+}
+$('#move-file').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  run(async () => {
+    const r = await api('/import', JSON.parse(await file.text()));
+    const csv = 'ref,phone_last4,claim_url\n' + r.links.map((l) => `${l.ref ?? ''},${l.phoneLast4},${l.url}`).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    $('#move-result').innerHTML = `Added ${r.added}, suppressed ${r.suppressed}, already members ${r.alreadyMembers}, skipped ${r.skipped}. ` +
+      `<a href="${url}" download="claim-links.csv">Download claim links (CSV)</a> and give it to Brightolio to send. Keep it private.`;
+    loadMove();
+  });
 });

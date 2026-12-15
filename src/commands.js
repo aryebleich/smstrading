@@ -1,3 +1,4 @@
+import { applicationLink, SSN_RE } from './members/applications.js';
 import { SYMBOL_RE, UnknownSymbolError } from './market.js';
 import { TradeError } from './brokers/paper.js';
 import { checkSecret, hashSecret, normalizePhone } from './core/crypto.js';
@@ -81,6 +82,8 @@ export function parse(text) {
       return { type: 'tz', zone: rest[0] };
     case 'REFER': case 'INVITE':
       return { type: 'refer' };
+    case 'APPLY':
+      return { type: 'apply' };
     case 'PIN':
       return { type: 'pin', pin: rest[0] ?? '', newPin: rest[1] };
     case 'PORTFOLIO': case 'PF': case 'BAL': case 'BALANCE': case 'POSITIONS': case 'ACCOUNT':
@@ -135,6 +138,9 @@ export async function handleCommand(ctx, from, body) {
   const { db, config } = ctx;
   const now = ctx.now ? ctx.now() : Date.now();
   const phone = normalizePhone(from);
+  if (SSN_RE.test(String(body))) {
+    return `For your safety, never text an SSN, ID or account number. We'll never ask for one by text. If you need to share it, text APPLY for a secure link.`;
+  }
   const cmd = parse(body);
   const user = phone && db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
 
@@ -195,6 +201,12 @@ export async function handleCommand(ctx, from, body) {
       case 'refer': {
         const code = ensureReferralCode(ctx, user);
         return `Invite a friend: they text JOIN ${code} to this number, or sign up at ${config.publicUrl}/?ref=${code}. You both get credit when they join a paid plan.`;
+      }
+      case 'apply': {
+        if (!ctx.settings.get('applications_enabled')) {
+          return `Opening a brokerage account here is not available yet. You can connect your own Alpaca account at ${config.publicUrl}/#dashboard`;
+        }
+        return { text: `Open your account on our secure page (link works once, for 30 min): ${applicationLink(ctx, user)}\nNever text your SSN or ID.` };
       }
       case 'pin': return setPin(db, user, cmd);
       case 'portfolio':

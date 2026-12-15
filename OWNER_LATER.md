@@ -16,6 +16,8 @@ Things only the owner can do. None of them blocks the build: everything runs wit
 | OWN-10 | Legal review: terms, privacy policy, consent wording, the white-label terms, and whether any feature needs registration (adviser or broker-dealer) | Securities and texting rules | open |
 | OWN-11 | Brightolio: build the export (prompt 2 in that repo) and set the same `IMPORT_SECRET` on both sides | Moving members safely | open |
 | OWN-12 | Alpaca Broker API partnership, if brokerage accounts are to be opened from Tickerline | The secure application form stays in sandbox until then | open |
+| OWN-13 | Set the `ADMIN_PASSWORD` secret (long and random) | The Admin page is switched off without it | open |
+| OWN-14 | Webhook URLs in the provider consoles: texts `https://YOUR-DOMAIN/sms/inbound`, delivery receipts `/sms/status`, voice `/voice/incoming` (Twilio: "A call comes in"; Telnyx: TeXML app). Stripe: `/stripe/webhook`, events checkout.session.completed, invoice.paid, customer.subscription.updated, customer.subscription.deleted | Inbound texts, receipts, calls and payments | open |
 
 ## OWN-4: A2P 10DLC registration (exact steps)
 

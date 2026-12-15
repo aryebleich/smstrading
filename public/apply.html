@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Open a brokerage account · Tickerline</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="nav"><a class="brand" href="/">Tickerline</a></header>
+  <main class="container">
+    <section class="card">
+      <h1>Open a brokerage account</h1>
+      <p class="muted">This secure page works once and expires 30 minutes after we texted it. Your answers are encrypted,
+        used only to open your account, and deleted from our system within 7 days. We will never ask for this by text.</p>
+      <form id="app">
+        <label>Legal name <input name="legalName" required autocomplete="name"></label>
+        <label>Date of birth <input name="dateOfBirth" type="date" required autocomplete="bday"></label>
+        <label>Social Security number <input name="ssn" required inputmode="numeric" autocomplete="off" placeholder="123-45-6789"></label>
+        <label>Street address <input name="street" required autocomplete="street-address"></label>
+        <label>City <input name="city" required autocomplete="address-level2"></label>
+        <label>State (2 letters) <input name="state" required maxlength="2" autocomplete="address-level1"></label>
+        <label>ZIP <input name="zip" required autocomplete="postal-code"></label>
+        <label>Employment
+          <select name="employment" required>
+            <option value="employed">Employed</option><option value="self_employed">Self-employed</option>
+            <option value="unemployed">Not employed</option><option value="retired">Retired</option><option value="student">Student</option>
+          </select></label>
+        <label class="check"><input type="checkbox" name="accept" required> <span>I understand investing involves risk, including loss of
+          the money I invest. Nothing on this service is investment advice. I agree my information may be shared with the broker to open my account.</span></label>
+        <button class="btn" type="submit">Send securely</button>
+        <p id="msg" class="muted"></p>
+      </form>
+    </section>
+  </main>
+  <script src="/apply.js"></script>
+</body>
+</html>

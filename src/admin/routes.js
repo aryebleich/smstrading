@@ -10,6 +10,7 @@ import { dashboard } from './metrics.js';
 import { phoneHash } from '../messaging/outbound.js';
 import { clipAdmin } from '../voice/routes.js';
 import { BusinessError } from '../business/index.js';
+import { importBrightolio, ImportError } from '../members/import.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const mask = (phone) => `•••-•••-${String(phone).slice(-4)}`;
@@ -45,6 +46,21 @@ export function adminRouter(ctx) {
   });
 
   r.get('/dashboard', (req, res) => res.json(dashboard(ctx)));
+
+  // Brightolio move: upload the signed export; returns claim links for Brightolio to send through its own channel.
+  r.post('/import', (req, res) => {
+    try {
+      res.json(importBrightolio(ctx, req.body));
+    } catch (err) {
+      if (err instanceof ImportError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+  });
+  r.get('/import', (req, res) => res.json(db.prepare(
+    'SELECT COUNT(*) total, SUM(claimed_at IS NOT NULL) claimed FROM imports').get()));
+  // Applications: counts only. The answers stay encrypted and are never shown here.
+  r.get('/applications', (req, res) => res.json(db.prepare(
+    'SELECT status, COUNT(*) n, MIN(delete_after) nextDelete FROM applications GROUP BY status').all()));
 
   r.get('/businesses', (req, res) => {
     if (!ctx.settings.get('business_tier_enabled')) return res.status(409).json({ error: 'Turn on "White-label business tier" in Switches & limits first.' });

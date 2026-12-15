@@ -14,6 +14,8 @@ import { verifyStripeSignature } from './billing/stripe.js';
 import { adminRouter } from './admin/routes.js';
 import { voiceRouter } from './voice/routes.js';
 import { businessApiRouter, businessPublicRouter } from './business/routes.js';
+import { submitApplication, ApplicationError } from './members/applications.js';
+import { claimInfo, claim, ImportError } from './members/import.js';
 import { handleCall } from './voice/ivr.js';
 import { render } from './voice/twiml.js';
 import { clipKeys } from './voice/routes.js';
@@ -56,6 +58,7 @@ export function createApp(ctx) {
   // Stripe events can be large; only that route gets a bigger body limit.
   app.use('/stripe/webhook', express.json({ limit: '512kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use('/admin/api/clips', express.json({ limit: '2.2mb' })); // recorded Yiddish clips (base64)
+  app.use('/admin/api/import', express.json({ limit: '12mb' })); // signed Brightolio member file
   app.use(express.json({ limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.urlencoded({ extended: false, limit: '20kb', verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
   app.use(express.static(publicDir));
@@ -285,6 +288,37 @@ export function createApp(ctx) {
   app.use('/admin/api', adminRouter(ctx));
   app.use('/api/biz/v1', businessApiRouter(ctx));
   app.use('/api/business', businessPublicRouter(ctx));
+
+  // Brokerage application form (secure one-time link from APPLY). The body is never logged.
+  app.post('/api/apply', rateLimit(ctx.limiter, { name: 'apply', max: 5, windowMs: 15 * 60_000 }), (req, res) => {
+    if (!ctx.settings.get('applications_enabled')) return res.status(503).json({ error: 'Applications are not open yet.' });
+    try {
+      res.json(submitApplication(ctx, { token: req.body?.token, form: req.body?.form, acceptDisclosures: req.body?.acceptDisclosures }));
+    } catch (err) {
+      if (err instanceof ApplicationError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+  });
+
+  // Brightolio members: claim link -> "Yes, text me" (records consent with the exact wording).
+  const claimLimit = rateLimit(ctx.limiter, { name: 'claim', max: 10, windowMs: 15 * 60_000 });
+  const claimErr = (res, err) => {
+    if (err instanceof ImportError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  };
+  app.post('/api/claim/info', claimLimit, (req, res) => {
+    try {
+      res.json({ ...claimInfo(ctx, req.body?.token), consentText: consentText('service-claim-v1', { appName: config.appName }).text });
+    } catch (err) { claimErr(res, err); }
+  });
+  app.post('/api/claim', claimLimit, async (req, res) => {
+    try {
+      const user = claim(ctx, { token: req.body?.token, agree: req.body?.agree, ip: req.ip, userAgent: req.get('User-Agent') });
+      await ctx.outbound.send({ to: user.phone, kind: 'service', memberId: user.id,
+        body: `Welcome to ${config.appName}, the new home of Brightolio texts. Text MENU for commands, PIN 1234 to set a trading PIN (pick your own). HELP for help, STOP to opt out.` });
+      res.json({ ok: true });
+    } catch (err) { claimErr(res, err); }
+  });
   app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
   // MMS chart pictures. The signed token is the only key: no member data in the URL.

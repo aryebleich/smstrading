@@ -324,4 +324,34 @@ export const MIGRATIONS = [
     );
     CREATE INDEX business_violations_at ON business_violations (business_id, at);
   `,
+  // 9: brokerage applications by one-time secure link (encrypted, deleted after 7 days) and Brightolio imports.
+  `
+    CREATE TABLE app_links (
+      id INTEGER PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE applications (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      data_enc TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      delete_after INTEGER NOT NULL
+    );
+    CREATE TABLE imports (
+      id INTEGER PRIMARY KEY,
+      phone TEXT NOT NULL UNIQUE,
+      ref TEXT,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      delete_after INTEGER NOT NULL,
+      claimed_at INTEGER,
+      member_id INTEGER,
+      extra TEXT NOT NULL DEFAULT '{}'
+    );
+  `,
 ];

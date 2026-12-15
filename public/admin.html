@@ -50,6 +50,7 @@
       <button data-tab="consent">Consent lookup</button>
       <button data-tab="phone">Phone line</button>
       <button data-tab="businesses">Businesses</button>
+      <button data-tab="move">Brightolio move</button>
       <button data-tab="audit">Audit log</button>
     </nav>
     <p class="error" id="err"></p>
@@ -75,6 +76,15 @@
       For Yiddish, record each line below once (MP3 or WAV, a few seconds each). Anything not recorded is read in English.</p>
       <p id="clip-count" class="muted"></p>
       <table id="clips"></table>
+    </section>
+    <section data-panel="move" hidden>
+      <p class="muted">Upload the signed member file exported from Brightolio (format in docs/IMPORT_FORMAT.md). Nobody is texted:
+        you get a claim link per member for Brightolio to send. People who opted out come over as permanent suppressions.
+        Unclaimed records are deleted after 90 days.</p>
+      <p id="move-status" class="muted"></p>
+      <input type="file" id="move-file" accept="application/json">
+      <p id="move-result"></p>
+      <p class="muted" id="apps-status"></p>
     </section>
     <section data-panel="businesses" hidden><div id="businesses"></div></section>
     <section data-panel="audit" hidden><table id="audit"></table></section>
