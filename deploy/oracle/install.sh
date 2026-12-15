@@ -152,7 +152,8 @@ apply_settings() {
   tmp=$(mktemp "$ENV_DIR/env.XXXXXX")
   while IFS= read -r line || [[ -n $line ]]; do
     key=${line%%=*}
-    if [[ $line != \#* && -n ${new[$key]+set} ]]; then
+    # Blank lines and comments have no key; an empty array subscript is an error in bash.
+    if [[ -n $key && $line != \#* && $line == *=* && -n ${new[$key]+set} ]]; then
       echo "$key=${new[$key]}"
       unset "new[$key]"
     else
