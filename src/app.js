@@ -11,6 +11,7 @@ import { validZone } from './compliance/quiet.js';
 import { SYMBOL_RE } from './market.js';
 import { BillingError, usd } from './billing/index.js';
 import { verifyStripeSignature } from './billing/stripe.js';
+import { adminRouter } from './admin/routes.js';
 import {
   hashSecret, checkSecret, encrypt, makeSessionToken, readSessionToken, randomCode, normalizePhone,
 } from './core/crypto.js';
@@ -39,6 +40,11 @@ export function createApp(ctx) {
   ctx.pendingConsent ??= new Map(); // phone -> form details until the code is verified
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+    next();
+  });
   // Every route is rate limited per client IP; sensitive routes add tighter limits below.
   app.use(rateLimit(ctx.limiter, { name: 'global', max: 300, windowMs: 60_000 }));
   // Keep the raw body: webhook signatures are computed over the exact bytes received.
@@ -268,6 +274,9 @@ export function createApp(ctx) {
       res.status(500).json({ error: 'failed' }); // Stripe retries
     }
   });
+
+  app.use('/admin/api', adminRouter(ctx));
+  app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
   // MMS chart pictures. The signed token is the only key: no member data in the URL.
   app.get('/c/:token.png', rateLimit(ctx.limiter, { name: 'chart', max: 60, windowMs: 60_000 }), async (req, res) => {

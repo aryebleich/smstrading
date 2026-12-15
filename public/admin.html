@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Admin</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .adm { max-width: 1100px; margin: 0 auto; padding: 16px; }
+    .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; }
+    .bar.off { background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.5); } .bar.on { background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.5); }
+    .kill { background: #b42318; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .metric { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .metric .v { font-size: 1.5rem; font-weight: 700; }
+    .metric .l { color: var(--muted); font-size: .85rem; }
+    table { width: 100%; border-collapse: collapse; } td, th { padding: 6px; border-bottom: 1px solid var(--line); text-align: left; font-size: .9rem; }
+    input.s { width: 110px; } nav.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+    nav.tabs button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+    nav.tabs button.active { background: var(--accent); color: var(--accent-ink); }
+    section[data-panel] { padding-top: 8px; }
+    pre { white-space: pre-wrap; font-size: .8rem; }
+    @media (max-width: 800px) { .metrics { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+<div class="adm">
+  <h1>Admin</h1>
+  <form id="login" class="card narrow" hidden>
+    <label>Admin password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn">Log in</button>
+    <p class="error" id="login-error"></p>
+  </form>
+
+  <div id="app" hidden>
+    <div class="bar" id="sending-bar">
+      <strong id="sending-text"></strong>
+      <button class="btn" id="sending-on">Turn sending ON</button>
+      <button class="kill" id="kill">STOP ALL SENDING</button>
+      <span class="muted" id="spend-text"></span>
+      <button class="btn btn-ghost" id="logout" style="margin-left:auto">Log out</button>
+    </div>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="dash" class="active">Dashboard</button>
+      <button data-tab="settings">Switches &amp; limits</button>
+      <button data-tab="prices">Prices</button>
+      <button data-tab="members">Members</button>
+      <button data-tab="consent">Consent lookup</button>
+      <button data-tab="businesses">Businesses</button>
+      <button data-tab="audit">Audit log</button>
+    </nav>
+    <p class="error" id="err"></p>
+
+    <section data-panel="dash"><div class="metrics" id="metrics"></div><h3>Details</h3><pre id="details"></pre></section>
+    <section data-panel="settings" hidden><table id="settings"></table></section>
+    <section data-panel="prices" hidden>
+      <p class="muted">Leave a price empty to take it off sale. Prices are in dollars. Members always see the price before paying.</p>
+      <h3>Plans</h3><table id="plans"></table>
+      <h3>Text packs</h3><table id="packs"></table>
+      <form id="new-pack" class="row"><input name="code" placeholder="code, e.g. t5000" required><input name="name" placeholder="name"><input name="texts" type="number" placeholder="texts" required><input name="price" placeholder="price $"><button class="btn">Add pack</button></form>
+    </section>
+    <section data-panel="members" hidden>
+      <form id="member-search" class="row"><input name="q" placeholder="last 4 digits"><button class="btn">Search</button></form>
+      <table id="members"></table>
+    </section>
+    <section data-panel="consent" hidden>
+      <form id="consent-form" class="row"><input name="phone" placeholder="full phone number" required><button class="btn">Look up</button></form>
+      <pre id="consent"></pre>
+    </section>
+    <section data-panel="businesses" hidden><div id="businesses"></div></section>
+    <section data-panel="audit" hidden><table id="audit"></table></section>
+  </div>
+</div>
+<script src="/admin.js"></script>
+</body>
+</html>
