@@ -25,8 +25,9 @@ You need: an Android phone (5.0 or newer) with a SIM that has unlimited texting,
 | `ANDROID_SMS_USERNAME` | the Username from step 6 |
 | `ANDROID_SMS_PASSWORD` | the Password from step 6 |
 | `ANDROID_SMS_SIGNING_KEY` | the Signing Key from step 8 |
+| `ADMIN_PASSWORD` | a long password of your own (letters and numbers), used to sign in to /admin |
 
-Then **Actions** → **Test and deploy** → **Run workflow**. The deploy tells the phone where to forward incoming texts. On the phone, **Settings** → **Webhooks…** → **Registered Webhooks** should now list one entry.
+Then **Actions** → **Test and deploy** → **Run workflow**. The deploy tells the phone where to forward incoming texts. On the phone, **Settings** → **Webhooks…** → **Registered Webhooks** should now list three entries (incoming texts, delivered, failed).
 
 ## Turn sending on
 
