@@ -11,6 +11,7 @@ import { createBrokers } from './brokers/index.js';
 import { createConsent } from './compliance/consent.js';
 import { createOutbound } from './messaging/outbound.js';
 import { createBilling } from './billing/index.js';
+import { createAssistant } from './assistant/index.js';
 
 export function createContext(opts = {}) {
   const config = opts.config ?? loadConfig();
@@ -27,5 +28,6 @@ export function createContext(opts = {}) {
   ctx.consent = createConsent(db, { now, appName: config.appName });
   ctx.outbound = createOutbound(ctx);
   ctx.billing = createBilling(ctx);
+  ctx.assistant = createAssistant(ctx, { client: opts.aiClient });
   return ctx;
 }

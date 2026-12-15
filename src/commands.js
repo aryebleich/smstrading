@@ -21,6 +21,7 @@ const HELP =
   'BUY 5 AAPL / SELL ALL AAPL\n' +
   'PORTFOLIO / ORDERS\n' +
   'TZ PT / REFER\n' +
+  'ASK what is an ETF?\n' +
   'Trades need YES + your PIN. STOP to opt out.';
 
 const TZ = {
@@ -50,6 +51,8 @@ export function parse(text) {
       return { type: 'start' };
     case 'MENU':
       return { type: 'help' };
+    case 'ASK': case 'AI':
+      return { type: 'ask' };
     case 'PRICE': case 'QUOTE': case 'P': case 'Q': {
       const symbols = rest.map(sym).filter(Boolean);
       if (!symbols.length) return { type: 'error', message: 'Try: PRICE AAPL' };
@@ -155,6 +158,8 @@ export async function handleCommand(ctx, from, body) {
         return HELP;
       case 'error':
         return cmd.message;
+      case 'ask':
+        return await ctx.assistant.answer(user, String(body).trim().replace(/^\S+\s*/, ''), { channel: 'sms' });
       case 'unknown':
         return `Sorry, I didn't get that. Text HELP for commands.`;
       case 'price': {

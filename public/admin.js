@@ -57,6 +57,7 @@ async function loadDash() {
     m(d.messages.costPerMessageUsd == null ? '–' : usd(d.messages.costPerMessageUsd), 'Cost per message (30 days)'),
     m(`${d.failures.count30d} (${d.failures.rate30d}%)`, 'Delivery failures (30 days)'),
     m(`${d.optouts.last30d}`, `Opt-outs 30 days (${d.optouts.currentlyOptedOut} opted out now)`),
+    m(`${usd(d.ai.spentUsd)} / ${usd(d.ai.capUsd)}`, `AI ${d.ai.enabled ? 'on' : 'off'}: ${d.ai.questions} questions this month`),
   ].join('');
   $('#details').textContent = JSON.stringify({ payments: d.payments, members: d.members, messages: d.messages, failures: d.failures, spend: d.spend }, null, 2);
 }

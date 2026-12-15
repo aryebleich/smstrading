@@ -76,5 +76,9 @@ export function dashboard(ctx) {
     sending: { enabled: settings.get('sending_enabled'), provider: ctx.sms.name, live: ctx.sms.live },
     payments: { ready: ctx.billing.stripeReady(), problem: ctx.billing.stripeProblem() },
     revenue, members, messages, failures, optouts, spend,
+    ai: (() => {
+      const r = ctx.db.prepare('SELECT cost_microusd c, questions q FROM ai_spend WHERE month = ?').get(new Date(ctx.now()).toISOString().slice(0, 7));
+      return { enabled: settings.get('ai_enabled'), capUsd: Number(settings.get('ai_monthly_cap_usd')) || 0, spentUsd: (r?.c ?? 0) / 1e6, questions: r?.q ?? 0 };
+    })(),
   };
 }

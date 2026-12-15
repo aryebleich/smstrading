@@ -281,4 +281,18 @@ export const MIGRATIONS = [
     );
     ALTER TABLE users ADD COLUMN phone_lang TEXT;
   `,
+  // 7: AI assistant: per-member monthly question counts and the monthly spend (no questions or answers are stored).
+  `
+    CREATE TABLE ai_usage (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      month TEXT NOT NULL,
+      questions INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, month)
+    );
+    CREATE TABLE ai_spend (
+      month TEXT PRIMARY KEY,
+      cost_microusd INTEGER NOT NULL DEFAULT 0,
+      questions INTEGER NOT NULL DEFAULT 0
+    );
+  `,
 ];
