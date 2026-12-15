@@ -9,6 +9,7 @@ import { BillingError } from '../billing/index.js';
 import { dashboard } from './metrics.js';
 import { phoneHash } from '../messaging/outbound.js';
 import { clipAdmin } from '../voice/routes.js';
+import { BusinessError } from '../business/index.js';
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const mask = (phone) => `•••-•••-${String(phone).slice(-4)}`;
@@ -44,6 +45,25 @@ export function adminRouter(ctx) {
   });
 
   r.get('/dashboard', (req, res) => res.json(dashboard(ctx)));
+
+  r.get('/businesses', (req, res) => {
+    if (!ctx.settings.get('business_tier_enabled')) return res.status(409).json({ error: 'Turn on "White-label business tier" in Switches & limits first.' });
+    res.json(ctx.businesses.list());
+  });
+  r.post('/businesses/:id/:action', (req, res) => {
+    const id = Number(req.params.id);
+    try {
+      switch (req.params.action) {
+        case 'approve': return res.json({ ok: true, apiKey: ctx.businesses.approve(id).apiKey });
+        case 'suspend': ctx.businesses.suspend(id, 'admin'); return res.json({ ok: true });
+        case 'reinstate': ctx.businesses.reinstate(id); return res.json({ ok: true });
+        default: return res.status(404).json({ error: 'Unknown action.' });
+      }
+    } catch (err) {
+      if (err instanceof BusinessError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+  });
 
   r.get('/settings', (req, res) => {
     res.json(Object.entries(SCHEMA).map(([key, s]) => ({ key, label: s.label, type: s.type, value: ctx.settings.get(key), min: s.min, max: s.max })));

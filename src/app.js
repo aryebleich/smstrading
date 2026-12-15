@@ -13,6 +13,7 @@ import { BillingError, usd } from './billing/index.js';
 import { verifyStripeSignature } from './billing/stripe.js';
 import { adminRouter } from './admin/routes.js';
 import { voiceRouter } from './voice/routes.js';
+import { businessApiRouter, businessPublicRouter } from './business/routes.js';
 import { handleCall } from './voice/ivr.js';
 import { render } from './voice/twiml.js';
 import { clipKeys } from './voice/routes.js';
@@ -282,6 +283,8 @@ export function createApp(ctx) {
 
   app.use('/voice', voiceRouter(ctx));
   app.use('/admin/api', adminRouter(ctx));
+  app.use('/api/biz/v1', businessApiRouter(ctx));
+  app.use('/api/business', businessPublicRouter(ctx));
   app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
   // MMS chart pictures. The signed token is the only key: no member data in the URL.

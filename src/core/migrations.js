@@ -295,4 +295,33 @@ export const MIGRATIONS = [
       questions INTEGER NOT NULL DEFAULT 0
     );
   `,
+  // 8: white-label business senders, their hashed API keys, and content violations.
+  `
+    CREATE TABLE businesses (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'suspended')),
+      suspended_reason TEXT,
+      terms_version TEXT NOT NULL,
+      terms_accepted_at INTEGER NOT NULL,
+      terms_ip TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE business_keys (
+      id INTEGER PRIMARY KEY,
+      business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      key_hash TEXT NOT NULL UNIQUE,
+      prefix TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      revoked_at INTEGER
+    );
+    CREATE TABLE business_violations (
+      id INTEGER PRIMARY KEY,
+      business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL,
+      at INTEGER NOT NULL
+    );
+    CREATE INDEX business_violations_at ON business_violations (business_id, at);
+  `,
 ];

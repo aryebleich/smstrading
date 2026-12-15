@@ -167,17 +167,25 @@ async function loadBusinesses() {
   try {
     const rows = await api('/businesses');
     $('#businesses').innerHTML = !rows.length ? '<p class="muted">No business senders yet.</p>' :
-      '<table><tr><th>Name</th><th>Status</th><th>Subscribers</th><th>Violations (30d)</th><th></th></tr>' +
-      rows.map((b) => `<tr><td>${esc(b.name)}</td><td>${esc(b.status)}</td><td>${b.subscribers}</td><td>${b.violations30d}</td>
-        <td>${b.status === 'active' ? `<button class="btn btn-small" data-suspend="${b.id}">Suspend</button>` : `<button class="btn btn-small" data-reinstate="${b.id}">Reinstate</button>`}</td></tr>`).join('') + '</table>';
+      '<table><tr><th>Name</th><th>Email</th><th>Status</th><th>Subscribers</th><th>Violations (30d)</th><th></th></tr>' +
+      rows.map((b) => `<tr><td>${esc(b.name)}</td><td>${esc(b.email)}</td><td>${esc(b.status)}${b.suspended_reason ? ` (${esc(b.suspended_reason)})` : ''}</td><td>${b.subscribers}</td><td>${b.violations30d}</td>
+        <td>${b.status === 'pending' ? `<button class="btn btn-small" data-approve="${b.id}">Approve</button>`
+          : b.status === 'active' ? `<button class="btn btn-small" data-suspend="${b.id}">Suspend</button> <button class="btn btn-small" data-approve="${b.id}">New key</button>`
+          : `<button class="btn btn-small" data-reinstate="${b.id}">Reinstate</button>`}</td></tr>`).join('') + '</table>';
   } catch (e) {
     $('#businesses').innerHTML = `<p class="muted">${esc(e.message)}</p>`;
   }
 }
 $('#businesses').addEventListener('click', (e) => {
-  const id = e.target.dataset.suspend ?? e.target.dataset.reinstate;
+  const d = e.target.dataset;
+  const id = d.suspend ?? d.reinstate ?? d.approve;
   if (!id) return;
-  run(async () => { await api(`/businesses/${id}/${e.target.dataset.suspend ? 'suspend' : 'reinstate'}`, {}); loadBusinesses(); });
+  const action = d.suspend ? 'suspend' : d.reinstate ? 'reinstate' : 'approve';
+  run(async () => {
+    const r = await api(`/businesses/${id}/${action}`, {});
+    if (r.apiKey) prompt('API key: shown only once. Copy it and send it to the business privately (any older key stops working).', r.apiKey);
+    loadBusinesses();
+  });
 });
 
 start();

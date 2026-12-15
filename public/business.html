@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tickerline for business</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="nav"><a class="brand" href="/">Tickerline</a></header>
+  <main class="container">
+    <section class="card">
+      <h1>Text your own customers about the market</h1>
+      <p>Send market updates under your business name to people who opted in to hear from you. Every message is checked
+        for banned content; STOP, HELP and quiet hours are handled for you. Prices are agreed before you send anything.</p>
+      <p id="closed" class="muted" hidden>Business accounts are not open yet.</p>
+    </section>
+    <section class="card">
+      <h2>Sender terms</h2>
+      <pre id="terms" class="small" style="white-space:pre-wrap"></pre>
+    </section>
+    <section class="card">
+      <h2>Apply</h2>
+      <form id="apply">
+        <label>Business name <input name="name" required maxlength="80"></label>
+        <label>Email <input name="email" type="email" required maxlength="120"></label>
+        <label class="check"><input type="checkbox" name="accept" required> <span>I accept the sender terms above on behalf of this business.</span></label>
+        <button class="btn" type="submit">Apply</button>
+        <p id="msg" class="muted"></p>
+      </form>
+    </section>
+    <section class="card">
+      <h2>API (after approval)</h2>
+      <pre class="small" style="white-space:pre-wrap">Authorization: Bearer YOUR_KEY
+POST /api/biz/v1/subscribers   {"phone":"+15551234567","consentWording":"exact text they agreed to, incl. Reply STOP to opt out","source":"web"}
+DELETE /api/biz/v1/subscribers/+15551234567
+POST /api/biz/v1/messages      {"to":"+15551234567","body":"..."}
+GET  /api/biz/v1/quotes?symbols=AAPL,MSFT
+GET  /api/biz/v1/me</pre>
+    </section>
+  </main>
+  <script src="/business.js"></script>
+</body>
+</html>
