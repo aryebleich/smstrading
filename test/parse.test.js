@@ -20,7 +20,17 @@ test('rejects malformed trades', () => {
 });
 
 test('parses other commands', () => {
-  assert.deepEqual(parse('price $nvda'), { type: 'price', symbol: 'NVDA' });
+  assert.deepEqual(parse('price $nvda'), { type: 'price', symbol: 'NVDA', symbols: ['NVDA'] });
+  assert.deepEqual(parse('q aapl msft').symbols, ['AAPL', 'MSFT']);
+  assert.equal(parse('q a b c d e f').type, 'error');
+  assert.deepEqual(parse('chart tsla 1y'), { type: 'chart', symbol: 'TSLA', days: 252 });
+  assert.equal(parse('chart tsla 7q').type, 'error');
+  assert.deepEqual(parse('watch aapl $ko'), { type: 'watch', symbols: ['AAPL', 'KO'] });
+  assert.equal(parse('watch').type, 'watchlist');
+  assert.deepEqual(parse('alert off 2'), { type: 'alert_off', which: '2' });
+  assert.deepEqual(parse('alert aapl > 200'), { type: 'alert', args: ['AAPL', '>', '200'] });
+  assert.equal(parse('tz pt').zone, 'PT');
+  assert.equal(parse('menu').type, 'help');
   assert.deepEqual(parse('yes 4321'), { type: 'confirm', pin: '4321' });
   assert.equal(parse('pf').type, 'portfolio');
   assert.equal(parse('STOP').type, 'stop');

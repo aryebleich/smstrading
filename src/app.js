@@ -4,6 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleInbound } from './messaging/inbound.js';
 import { consentText } from './compliance/wording.js';
+import { readChartToken, chartPng } from './charts/index.js';
+import { createMember } from './members/members.js';
+import { parseAlert, describeAlert, MAX_ALERTS } from './members/alerts.js';
+import { validZone } from './compliance/quiet.js';
+import { SYMBOL_RE } from './market.js';
 import {
   hashSecret, checkSecret, encrypt, makeSessionToken, readSessionToken, randomCode, normalizePhone,
 } from './core/crypto.js';
@@ -87,9 +92,11 @@ export function createApp(ctx) {
     if (existing) {
       db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(hashSecret(pin), existing.id);
     } else {
-      db.prepare('INSERT INTO users (phone, pin_hash, cash_cents, created_at) VALUES (?, ?, ?, ?)')
-        .run(phone, hashSecret(pin), config.paperStartingCashCents, Date.now());
+      const ref = /^[A-Z0-9]{6}$/i.test(String(req.body.ref ?? '')) ? req.body.ref : null;
+      createMember(ctx, { phone, pinHash: hashSecret(pin), source: 'web', verified: 0, referral: ref });
     }
+    // The browser's time zone, so alerts respect the member's own quiet hours.
+    if (validZone(req.body.tz)) db.prepare('UPDATE users SET tz = ? WHERE phone = ?').run(req.body.tz, phone);
     const code = randomCode();
     db.prepare(
       `INSERT INTO verifications (phone, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0)
@@ -160,7 +167,64 @@ export function createApp(ctx) {
     res.json({
       phone: u.phone, broker: u.broker, alpacaLive: Boolean(u.alpaca_live),
       account, accountError, orders,
+      watchlist: db.prepare('SELECT symbol FROM watchlist WHERE user_id = ? ORDER BY added_at').all(u.id).map((r) => r.symbol),
+      alerts: db.prepare('SELECT * FROM alerts WHERE user_id = ? AND active = 1 ORDER BY id').all(u.id)
+        .map((a) => ({ id: a.id, text: describeAlert(a) })),
+      prefs: { summaryAm: Boolean(u.summary_am), summaryPm: Boolean(u.summary_pm), tz: u.tz },
+      referralCode: u.referral_code,
     });
+  });
+
+  app.post('/api/watchlist', requireUser, async (req, res) => {
+    const symbol = String(req.body.symbol ?? '').trim().toUpperCase().replace(/^\$/, '');
+    if (!SYMBOL_RE.test(symbol)) return res.status(400).json({ error: 'Enter a ticker like AAPL.' });
+    if (req.body.remove) {
+      db.prepare('DELETE FROM watchlist WHERE user_id = ? AND symbol = ?').run(req.user.id, symbol);
+      return res.json({ ok: true });
+    }
+    const n = db.prepare('SELECT COUNT(*) n FROM watchlist WHERE user_id = ?').get(req.user.id).n;
+    const limit = ctx.billing?.limitFor?.(req.user, 'watchlist') ?? 50;
+    if (n >= limit) return res.status(400).json({ error: `Your plan allows ${limit} symbols.` });
+    try { await ctx.market.getQuote(symbol); } catch { return res.status(400).json({ error: `Couldn't find ${symbol}.` }); }
+    db.prepare('INSERT OR IGNORE INTO watchlist (user_id, symbol, added_at) VALUES (?, ?, ?)').run(req.user.id, symbol, ctx.now());
+    res.json({ ok: true });
+  });
+
+  app.post('/api/alerts', requireUser, async (req, res) => {
+    if (req.body.removeId) {
+      db.prepare('UPDATE alerts SET active = 0 WHERE id = ? AND user_id = ?').run(Number(req.body.removeId), req.user.id);
+      return res.json({ ok: true });
+    }
+    const a = parseAlert(String(req.body.text ?? '').trim().toUpperCase().split(/\s+/));
+    if (a.error) return res.status(400).json({ error: a.error.replace('Try: ALERT ', 'Try: ') });
+    const n = db.prepare('SELECT COUNT(*) n FROM alerts WHERE user_id = ? AND active = 1').get(req.user.id).n;
+    const limit = Math.min(ctx.billing?.limitFor?.(req.user, 'alerts') ?? MAX_ALERTS, MAX_ALERTS);
+    if (n >= limit) return res.status(400).json({ error: `Your plan allows ${limit} alerts.` });
+    db.prepare('INSERT INTO alerts (user_id, symbol, type, threshold, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(req.user.id, a.symbol, a.type, a.threshold, ctx.now());
+    res.json({ ok: true, text: describeAlert(a) });
+  });
+
+  app.post('/api/prefs', requireUser, (req, res) => {
+    const { summaryAm, summaryPm, tz } = req.body;
+    if (tz !== undefined && tz !== null && !validZone(tz)) return res.status(400).json({ error: 'Unknown time zone.' });
+    db.prepare('UPDATE users SET summary_am = COALESCE(?, summary_am), summary_pm = COALESCE(?, summary_pm), tz = COALESCE(?, tz) WHERE id = ?')
+      .run(summaryAm === undefined ? null : summaryAm ? 1 : 0, summaryPm === undefined ? null : summaryPm ? 1 : 0, tz ?? null, req.user.id);
+    res.json({ ok: true });
+  });
+
+  // MMS chart pictures. The signed token is the only key: no member data in the URL.
+  app.get('/c/:token.png', rateLimit(ctx.limiter, { name: 'chart', max: 60, windowMs: 60_000 }), async (req, res) => {
+    const t = readChartToken(req.params.token, config.appSecret, ctx.now());
+    if (!t) return res.status(404).send('Not found');
+    try {
+      const png = await chartPng(ctx, t.symbol, t.days);
+      if (!png) return res.status(404).send('Not found');
+      res.set('Cache-Control', 'public, max-age=300').type('png').send(png);
+    } catch (err) {
+      ctx.log.warn('chart_failed', { err });
+      res.status(502).send('Chart unavailable');
+    }
   });
 
   app.post('/api/broker', requireUser, async (req, res) => {

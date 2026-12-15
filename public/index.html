@@ -98,6 +98,20 @@
         <table><thead><tr><th>When</th><th>Side</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Status</th></tr></thead><tbody id="orders"></tbody></table>
 
         <div class="card">
+          <h3>Watchlist</h3>
+          <ul class="chips" id="watchlist"></ul>
+          <form id="watch-form" class="row"><input name="symbol" placeholder="Add a ticker, e.g. AAPL" autocomplete="off"><button class="btn">Add</button></form>
+          <h3>Alerts</h3>
+          <ul class="list" id="alerts"></ul>
+          <form id="alert-form" class="row"><input name="text" placeholder="e.g. AAPL ABOVE 200, NVDA MOVE 5, KO NEWS" autocomplete="off"><button class="btn">Add alert</button></form>
+          <h3>Market summaries (weekdays)</h3>
+          <label class="check"><input type="checkbox" id="pref-am"> <span>Morning summary, 9:00 ET</span></label>
+          <label class="check"><input type="checkbox" id="pref-pm"> <span>Evening summary, 4:30 ET</span></label>
+          <p class="muted" id="referral"></p>
+          <p class="error" id="tools-error"></p>
+        </div>
+
+        <div class="card">
           <h3>Brokerage</h3>
           <p class="muted">Paper trading uses virtual money. To trade real stocks, open an account at Alpaca, create API keys, and paste them here. Keys are encrypted at rest.</p>
           <form id="broker-form">

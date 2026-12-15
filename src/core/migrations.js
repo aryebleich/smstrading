@@ -148,4 +148,41 @@ export const MIGRATIONS = [
     ALTER TABLE users ADD COLUMN tz TEXT;
     ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en';
   `,
+  // 4: members: text sign-up, referrals, watchlists, alerts, summaries, scheduled-job ledger.
+  `
+    ALTER TABLE users ADD COLUMN source TEXT NOT NULL DEFAULT 'web';
+    ALTER TABLE users ADD COLUMN referral_code TEXT;
+    ALTER TABLE users ADD COLUMN referred_by INTEGER;
+    ALTER TABLE users ADD COLUMN summary_am INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN summary_pm INTEGER NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX users_referral_code ON users (referral_code) WHERE referral_code IS NOT NULL;
+    CREATE TABLE watchlist (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      symbol TEXT NOT NULL,
+      added_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, symbol)
+    );
+    CREATE TABLE alerts (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      symbol TEXT NOT NULL,
+      type TEXT NOT NULL CHECK (type IN ('above', 'below', 'move', 'volume', 'news', 'earnings')),
+      threshold REAL,
+      active INTEGER NOT NULL DEFAULT 1,
+      last_fired_day TEXT,
+      last_news_id TEXT,
+      fired_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX alerts_active ON alerts (active, symbol);
+    CREATE TABLE text_signups (
+      phone TEXT PRIMARY KEY,
+      referral TEXT,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE job_runs (
+      key TEXT PRIMARY KEY,
+      at INTEGER NOT NULL
+    );
+  `,
 ];

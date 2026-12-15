@@ -25,7 +25,8 @@ $('#signup-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
     const d = formData(e.target);
-    const r = await api('/api/signup', { ...d, consent: Boolean(d.consent), marketing: Boolean(d.marketing) });
+    const r = await api('/api/signup', { ...d, consent: Boolean(d.consent), marketing: Boolean(d.marketing),
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ref: new URLSearchParams(location.search).get('ref') || undefined });
     pendingPhone = r.phone;
     $('#verify-phone').textContent = r.phone;
     $('#sim-from').value = r.phone;
@@ -78,8 +79,28 @@ async function loadDashboard() {
   $('#orders').innerHTML = me.orders.length
     ? me.orders.map((o) => `<tr><td>${new Date(o.created_at).toLocaleString()}</td><td>${esc(o.side.toUpperCase())}</td><td>${esc(o.symbol)}</td><td>${o.qty != null ? +o.qty.toFixed(6) : '–'}</td><td>${o.price ? money(o.price) : '–'}</td><td>${esc(o.status)}</td></tr>`).join('')
     : '<tr><td colspan="6" class="muted">No orders yet.</td></tr>';
+  $('#watchlist').innerHTML = me.watchlist.length
+    ? me.watchlist.map((s) => `<li>${esc(s)} <button class="link" data-unwatch="${esc(s)}" aria-label="Remove ${esc(s)}">×</button></li>`).join('')
+    : '<li class="muted">Empty. Add a ticker below or text WATCH AAPL.</li>';
+  $('#alerts').innerHTML = me.alerts.length
+    ? me.alerts.map((a) => `<li>${esc(a.text)} <button class="link" data-alert="${a.id}">Remove</button></li>`).join('')
+    : '<li class="muted">No alerts yet.</li>';
+  $('#pref-am').checked = me.prefs.summaryAm;
+  $('#pref-pm').checked = me.prefs.summaryPm;
+  $('#referral').textContent = me.referralCode ? `Invite friends: ${location.origin}/?ref=${me.referralCode} (or they text JOIN ${me.referralCode}).` : '';
   return true;
 }
+
+async function tool(fn) {
+  $('#tools-error').textContent = '';
+  try { await fn(); loadDashboard(); } catch (err) { $('#tools-error').textContent = err.message; }
+}
+$('#watch-form').addEventListener('submit', (e) => { e.preventDefault(); tool(async () => { await api('/api/watchlist', formData(e.target)); e.target.reset(); }); });
+$('#alert-form').addEventListener('submit', (e) => { e.preventDefault(); tool(async () => { await api('/api/alerts', formData(e.target)); e.target.reset(); }); });
+$('#watchlist').addEventListener('click', (e) => { const s = e.target.dataset.unwatch; if (s) tool(() => api('/api/watchlist', { symbol: s, remove: true })); });
+$('#alerts').addEventListener('click', (e) => { const id = e.target.dataset.alert; if (id) tool(() => api('/api/alerts', { removeId: id })); });
+$('#pref-am').addEventListener('change', (e) => tool(() => api('/api/prefs', { summaryAm: e.target.checked })));
+$('#pref-pm').addEventListener('change', (e) => tool(() => api('/api/prefs', { summaryPm: e.target.checked })));
 
 // ---- Dev phone simulator
 const seen = new Set();

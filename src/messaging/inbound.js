@@ -3,7 +3,8 @@
 import { classify } from '../compliance/keywords.js';
 import { replies } from '../compliance/wording.js';
 import { normalizePhone } from '../core/crypto.js';
-import { handleSms } from '../commands.js';
+import { handleCommand } from '../commands.js';
+import { textSignup } from '../members/textsignup.js';
 
 export async function handleInbound(ctx, { from, body }) {
   const phone = normalizePhone(from);
@@ -33,14 +34,14 @@ export async function handleInbound(ctx, { from, body }) {
     consent.optIn(phone, 'sms:START');
     if (user) db.prepare('UPDATE users SET opted_out = 0 WHERE id = ?').run(user.id);
     ctx.audit.record('sms', 'opt_in', user ? `member:${user.id}` : 'non-member', {});
-    if (!user && kw.join && ctx.signupByText) return say(await ctx.signupByText(phone, body), 'reply');
+    if (!user && kw.join) return say(await textSignup(ctx, phone, body), 'reply');
     return say(user ? r.start : `${r.start} New here? Sign up at ${config.publicUrl}`, 'reply');
   }
   if (kw?.type === 'help') return say(r.help, 'help');
 
   if (consent.isOptedOut(phone)) return { reply: '' }; // silence until START
 
-  const reply = await handleSms(ctx, phone, body);
+  const reply = await handleCommand(ctx, phone, body);
   if (!reply) return { reply: '' };
   const text = typeof reply === 'string' ? reply : reply.text;
   const res = await outbound.send({ to: phone, body: text, kind: 'reply', memberId: user?.id, symbols: reply.symbols, media: reply.media });

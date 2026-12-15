@@ -5,10 +5,12 @@ import { makeCtx, addUser } from './helpers.js';
 
 const PHONE = '+15551234567';
 
-test('unknown numbers are told to sign up', async () => {
+test('unknown numbers get the consent disclosure; turned off, they get the website', async () => {
   const ctx = makeCtx();
   const r = await handleSms(ctx, '+15550000000', 'BUY 1 AAPL');
-  assert.match(r, /Sign up at https:\/\/example\.test/);
+  assert.match(r, /reply YES to get recurring automated texts.*Consent not required to buy.*STOP/);
+  ctx.settings.set('signup_by_text', false, 'test');
+  assert.match(await handleSms(ctx, '+15550000001', 'hi'), /sign up at https:\/\/example\.test/);
 });
 
 test('buy needs PIN confirmation, then fills', async () => {
