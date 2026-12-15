@@ -166,6 +166,11 @@ jobs:
           for i in $(seq 1 24); do
             if curl -fsS --max-time 10 "https://$DOMAIN/healthz" > /dev/null 2>&1; then
               echo "### Your site is live: https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
+              # aryebleich.github.io/smstrading forwards to the site; flag it if the address moved.
+              if ! grep -q "https://$DOMAIN" index.html; then
+                echo "::warning::The GitHub Pages redirect (index.html, 404.html, docs/) still points to an old address. Change it to https://$DOMAIN."
+                echo "Note: the GitHub Pages redirect points to an old address; update it to https://$DOMAIN." >> "$GITHUB_STEP_SUMMARY"
+              fi
               echo "Live: https://$DOMAIN"
               exit 0
             fi
