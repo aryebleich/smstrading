@@ -19,13 +19,19 @@ async function start() {
     $('#login').hidden = true; $('#app').hidden = false;
   } catch (e) {
     $('#login').hidden = false;
-    $('#login-error').textContent = e.status === 503 ? e.message : '';
+    $('#login-error').textContent = e.status === 503 ? e.message : (new URLSearchParams(location.search).get('signin_error') || '');
+    try {
+      const o = await api('/login-options');
+      $('#admin-email-row').hidden = !o.email;
+      $('#login').email.required = o.email;
+      $('#admin-google').hidden = !o.google;
+    } catch { /* admin switched off */ }
   }
 }
 
 $('#login').addEventListener('submit', async (e) => {
   e.preventDefault();
-  try { await api('/login', { password: e.target.password.value }); e.target.reset(); start(); }
+  try { await api('/login', { email: e.target.email.value, password: e.target.password.value }); e.target.reset(); start(); }
   catch (err) { $('#login-error').textContent = err.message; }
 });
 $('#logout').addEventListener('click', async () => { await api('/logout', {}); location.reload(); });

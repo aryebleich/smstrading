@@ -28,6 +28,8 @@
 <div class="adm">
   <h1>Admin</h1>
   <form id="login" class="card narrow" hidden>
+    <a class="btn btn-google" id="admin-google" href="/auth/google?for=admin" hidden>Continue with Google</a>
+    <label id="admin-email-row" hidden>Admin email <input type="email" name="email" autocomplete="username"></label>
     <label>Admin password <input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn">Log in</button>
     <p class="error" id="login-error"></p>

@@ -35,6 +35,8 @@ export function loadConfig(env = process.env) {
     },
     stripe: { secretKey: env.STRIPE_SECRET_KEY || '', webhookSecret: env.STRIPE_WEBHOOK_SECRET || '' },
     adminPassword: env.ADMIN_PASSWORD || '',
+    adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
+    google: { clientId: env.GOOGLE_CLIENT_ID || '', clientSecret: env.GOOGLE_CLIENT_SECRET || '' },
     anthropicKey: env.ANTHROPIC_API_KEY || '',
     importSecret: env.IMPORT_SECRET || '',
     marketData: env.MARKET_DATA || 'sim',

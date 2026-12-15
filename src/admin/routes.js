@@ -15,11 +15,21 @@ import { importBrightolio, ImportError } from '../members/import.js';
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const mask = (phone) => `•••-•••-${String(phone).slice(-4)}`;
 
+const adminSecret = (config) => `${config.appSecret}:admin:${sha(config.adminPassword).toString('hex')}:${config.adminEmail}`;
+
+/** Give the browser a 12-hour admin session (password login, or Google as ADMIN_EMAIL). */
+export function setAdminCookie(ctx, res) {
+  const { config } = ctx;
+  res.append('Set-Cookie', `aid=${makeSessionToken(0, adminSecret(config), 12 * 3600)}; HttpOnly; Path=/admin; SameSite=Strict; Max-Age=${12 * 3600}${config.dev ? '' : '; Secure'}`);
+}
+
 export function adminRouter(ctx) {
   const { config, db } = ctx;
   const r = express.Router();
-  const secret = () => `${config.appSecret}:admin:${sha(config.adminPassword).toString('hex')}`;
+  const secret = () => adminSecret(config);
   const cookie = (req) => (req.headers.cookie || '').match(/(?:^|;\s*)aid=([^;]+)/)?.[1];
+
+  r.get('/login-options', (req, res) => res.json({ email: Boolean(config.adminEmail), google: Boolean(config.adminEmail && config.google.clientId && config.google.clientSecret) }));
 
   r.use((req, res, next) => {
     if (!config.adminPassword) return res.status(503).json({ error: 'Admin is switched off. Set ADMIN_PASSWORD (a GitHub secret) to turn it on.' });
@@ -27,10 +37,14 @@ export function adminRouter(ctx) {
   });
 
   r.post('/login', rateLimit(ctx.limiter, { name: 'admin-login', max: 5, windowMs: 15 * 60_000 }), (req, res) => {
-    const ok = crypto.timingSafeEqual(sha(req.body?.password ?? ''), sha(config.adminPassword));
+    const passOk = crypto.timingSafeEqual(sha(req.body?.password ?? ''), sha(config.adminPassword));
+    // With ADMIN_EMAIL set, the email must match too.
+    const emailOk = !config.adminEmail ||
+      crypto.timingSafeEqual(sha(String(req.body?.email ?? '').trim().toLowerCase()), sha(config.adminEmail));
+    const ok = passOk && emailOk;
     ctx.audit.record('admin', ok ? 'admin_login' : 'admin_login_failed', null, {});
-    if (!ok) return res.status(401).json({ error: 'Wrong password.' });
-    res.setHeader('Set-Cookie', `aid=${makeSessionToken(0, secret(), 12 * 3600)}; HttpOnly; Path=/admin; SameSite=Strict; Max-Age=${12 * 3600}${config.dev ? '' : '; Secure'}`);
+    if (!ok) return res.status(401).json({ error: config.adminEmail ? 'Wrong email or password.' : 'Wrong password.' });
+    setAdminCookie(ctx, res);
     res.json({ ok: true });
   });
 

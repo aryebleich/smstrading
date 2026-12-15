@@ -57,6 +57,18 @@
           <button data-tab="signup" class="active">Sign up</button>
           <button data-tab="login">Log in</button>
         </div>
+        <div data-panel="signup">
+          <div data-noaccount>
+            <a class="btn btn-google" data-google href="/auth/google" hidden>Continue with Google</a>
+            <form id="email-signup-form">
+              <label>Email <input name="email" type="email" autocomplete="email" required></label>
+              <label>Password (8+ characters) <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+              <button class="btn" type="submit">Create account with email</button>
+            </form>
+            <p class="divider muted small">or sign up with just your phone</p>
+          </div>
+          <p id="account-note" class="note" hidden></p>
+        </div>
         <form id="signup-form" data-panel="signup">
           <label>Mobile number <input name="phone" type="tel" placeholder="(555) 123-4567" required></label>
           <label>Choose a PIN (4–8 digits) <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" required></label>
@@ -71,6 +83,15 @@
           <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
           <button class="btn" type="submit">Verify</button>
         </form>
+        <div data-panel="login" hidden>
+          <a class="btn btn-google" data-google href="/auth/google" hidden>Continue with Google</a>
+          <form id="email-login-form">
+            <label>Email <input name="email" type="email" autocomplete="email" required></label>
+            <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+            <button class="btn" type="submit">Log in with email</button>
+          </form>
+          <p class="divider muted small">or log in with your phone and PIN</p>
+        </div>
         <form id="login-form" data-panel="login" hidden>
           <label>Mobile number <input name="phone" type="tel" required></label>
           <label>PIN <input name="pin" type="password" inputmode="numeric" required></label>

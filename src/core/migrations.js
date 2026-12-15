@@ -354,4 +354,18 @@ export const MIGRATIONS = [
       extra TEXT NOT NULL DEFAULT '{}'
     );
   `,
+  // 10: web sign-in with email + password or Google. An account is linked to a member (phone) once the
+  //     person proves the phone with a texted code or their phone + PIN; texting always needs that.
+  `
+    CREATE TABLE accounts (
+      id INTEGER PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      password_hash TEXT,
+      google_sub TEXT UNIQUE,
+      user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+      created_at INTEGER NOT NULL,
+      last_login_at INTEGER
+    );
+  `,
 ];

@@ -12,7 +12,7 @@ async function api(path, body) {
 }
 
 function showPanel(name) {
-  document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== name));
+  document.querySelectorAll('#auth [data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== name));
   document.querySelectorAll('[data-tab]').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   $('#auth-error').textContent = '';
 }
@@ -47,9 +47,35 @@ $('#login-form').addEventListener('submit', async (e) => {
   catch (err) { $('#auth-error').textContent = err.message; }
 });
 
+// Email + password, or Google. The phone is still needed (once) to get texts and trade.
+async function afterAccount(r) {
+  if (r.linked) return loadDashboard();
+  await showAccountNote();
+}
+async function showAccountNote() {
+  let acc;
+  try { acc = await api('/api/account'); } catch { return false; }
+  if (acc.linked) return false;
+  document.querySelectorAll('[data-noaccount]').forEach((el) => { el.hidden = true; });
+  $('#account-note').hidden = false;
+  $('#account-note').textContent = `Signed in as ${acc.email}. Add your mobile number to finish: we text you a code once. Already a member? Use "Log in" with your phone and PIN to connect it.`;
+  showPanel('signup');
+  return true;
+}
+$('#email-signup-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await afterAccount(await api('/api/account/signup', formData(e.target))); } catch (err) { $('#auth-error').textContent = err.message; }
+});
+$('#email-login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await afterAccount(await api('/api/account/login', formData(e.target))); } catch (err) { $('#auth-error').textContent = err.message; }
+});
+
 $('#logout').addEventListener('click', async () => {
   await api('/api/logout', {});
   $('#dashboard').hidden = true; $('#auth').hidden = false; $('#nav-account').textContent = 'Log in';
+  document.querySelectorAll('[data-noaccount]').forEach((el) => { el.hidden = false; });
+  $('#account-note').hidden = true;
   showPanel('login');
 });
 
@@ -63,7 +89,7 @@ $('#broker-form').addEventListener('submit', async (e) => {
 });
 $('#use-paper').addEventListener('click', async () => { await api('/api/broker', { broker: 'paper' }); loadDashboard(); });
 
-async function loadDashboard() {
+async function loadDashboard() { // returns false when not signed in
   let me;
   try { me = await api('/api/me'); } catch { return false; }
   $('#auth').hidden = true; $('#dashboard').hidden = false; $('#nav-account').textContent = 'My account';
@@ -185,5 +211,8 @@ $('#sim-form').addEventListener('submit', async (e) => {
   // Show the exact consent wording the server records when the member agrees.
   document.querySelectorAll('[data-consent]').forEach((el) => { if (cfg.consent?.[el.dataset.consent]) el.textContent = cfg.consent[el.dataset.consent]; });
   if (cfg.dev && !cfg.smsLive) { $('#simulator').hidden = false; setInterval(refreshSim, 2000); }
-  await loadDashboard();
+  document.querySelectorAll('[data-google]').forEach((el) => { el.hidden = !cfg.google; });
+  const signinError = new URLSearchParams(location.search).get('signin_error');
+  if (signinError) { $('#auth-error').textContent = signinError; history.replaceState(null, '', location.pathname + location.hash); }
+  if ((await loadDashboard()) === false) await showAccountNote();
 })();

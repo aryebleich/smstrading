@@ -72,3 +72,7 @@ section { scroll-margin-top: 72px; }
 .list { padding-left: 18px; }
 .link { background: none; border: 0; color: var(--bad); cursor: pointer; font: inherit; padding: 0 4px; }
 .small { font-size: 0.85em; }
+
+.btn-google { display: block; text-align: center; margin: 0 0 12px; background: #fff; color: #1f1f1f; border: 1px solid #dadce0; }
+.divider { text-align: center; margin: 14px 0 6px; }
+.note { background: rgba(80, 160, 255, 0.1); border-left: 3px solid #50a0ff; padding: 8px 10px; }

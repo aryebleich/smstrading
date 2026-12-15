@@ -18,6 +18,9 @@ Things only the owner can do. None of them blocks the build: everything runs wit
 | OWN-12 | Alpaca Broker API partnership, if brokerage accounts are to be opened from Tickerline | The secure application form stays in sandbox until then | open |
 | OWN-13 | Set the `ADMIN_PASSWORD` secret (long and random) | The Admin page is switched off without it | open |
 | OWN-14 | Webhook URLs in the provider consoles: texts `https://YOUR-DOMAIN/sms/inbound`, delivery receipts `/sms/status`, voice `/voice/incoming` (Twilio: "A call comes in"; Telnyx: TeXML app). Stripe: `/stripe/webhook`, events checkout.session.completed, invoice.paid, customer.subscription.updated, customer.subscription.deleted | Inbound texts, receipts, calls and payments | open |
+| OWN-15 | Admin sign-in: secrets `ADMIN_EMAIL` and `ADMIN_PASSWORD` | Admin then asks for email + password (or Google for that email) | open |
+| OWN-16 | Google sign-in (steps below): secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" appears only once these are set | open |
+| OWN-17 | Email provider for verification and password-reset emails | Until then, a member who forgets their password logs in with phone + PIN | open |
 
 ## OWN-4: A2P 10DLC registration (exact steps)
 
@@ -50,3 +53,12 @@ Carriers (AT&T, T-Mobile, Verizon) require every business that texts from a norm
 - Assign your phone number to the campaign: on Telnyx through the Messaging Profile, on Twilio through the Messaging Service.
 
 **Backup: toll-free verification.** Buy a toll-free number. Then go to Telnyx **Messaging → Toll-free verification** (Twilio: **Regulatory Compliance → Toll-Free Verification**) and submit the same business details, use case, sample messages, opt-in description (with a screenshot of the sign-up page) and expected monthly volume. Until it's verified, toll-free texting is heavily limited.
+
+
+## OWN-16: Google sign-in (exact steps)
+
+1. Go to **console.cloud.google.com**, sign in, and create a project (top bar → **New project**, name it Tickerline).
+2. **APIs & Services → OAuth consent screen** (called **Google Auth Platform → Branding** on newer consoles): choose **External**, enter the app name Tickerline and your support email, and add the authorized domain (e.g. `sslip.io` while you use the IP address, or your own domain). Save, then under **Audience** click **Publish app**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** (newer consoles: **Clients → Create client**). Application type **Web application**.
+4. Under **Authorized redirect URIs** add exactly: `https://167-234-222-187.sslip.io/auth/google/callback` (use your own domain instead if you set `APP_DOMAIN`). Click **Create**.
+5. Copy the **Client ID** and **Client secret** into GitHub secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then run the deploy workflow.

@@ -16,6 +16,8 @@ Nothing real goes out until the owner turns it on in **Admin**. Sending is OFF; 
 | Feature | Status |
 |---|---|
 | Web sign-up (verify code, PIN, consent checkbox with exact wording saved) | done |
+| Sign up / sign in with email + password or Google (phone still proven once for texting) | done (Google needs OWN-16) |
+| Admin sign-in with email + password, or Google for the admin email | done (OWN-15) |
 | Text sign-up (JOIN, then YES to a disclosure) | done |
 | STOP / START / HELP, opt-outs kept forever, quiet hours in the recipient's time zone | done |
 | Quotes (up to 5), MMS charts (link on plain-SMS), watchlists | done |
@@ -57,7 +59,7 @@ npm start          # http://localhost:3000, with a phone simulator on the home p
 
 ## Deploy
 
-On every push to `main`, `.github/workflows/deploy.yml` runs the tests and then deploys to **one** Oracle Cloud server. The app runs as its own service with a hard total cap of 1 GB of memory, so the other servers are untouched. Settings are GitHub secrets: the OCI keys and SSH key (set once), plus `ADMIN_PASSWORD`, the SMS provider keys, `STRIPE_SECRET_KEY` (test), `STRIPE_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `IMPORT_SECRET` and `APP_NAME`. Each deploy copies them to the server.
+On every push to `main`, `.github/workflows/deploy.yml` runs the tests and then deploys to **one** Oracle Cloud server. The app runs as its own service with a hard total cap of 1 GB of memory, so the other servers are untouched. Settings are GitHub secrets: the OCI keys and SSH key (set once), plus `ADMIN_PASSWORD`, the SMS provider keys, `STRIPE_SECRET_KEY` (test), `STRIPE_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `IMPORT_SECRET`, `ADMIN_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `APP_NAME`. Each deploy copies them to the server.
 
 Webhook URLs: texts `POST /sms/inbound`, delivery receipts `POST /sms/status`, calls `POST /voice/incoming`, Stripe `POST /stripe/webhook`.
 

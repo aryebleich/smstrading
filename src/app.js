@@ -17,6 +17,10 @@ import { businessApiRouter, businessPublicRouter } from './business/routes.js';
 import { submitApplication, ApplicationError } from './members/applications.js';
 import { claimInfo, claim, ImportError } from './members/import.js';
 import { privacyPage, termsPage } from './legal.js';
+import { AccountError } from './auth/accounts.js';
+import { googleEnabled, startGoogle, finishGoogle } from './auth/google.js';
+import { setAdminCookie } from './admin/routes.js';
+import crypto from 'node:crypto';
 import { handleCall } from './voice/ivr.js';
 import { render } from './voice/twiml.js';
 import { clipKeys } from './voice/routes.js';
@@ -68,13 +72,48 @@ export function createApp(ctx) {
   const codeLimit = limiter(3, 15 * 60_000);
 
   const setSession = (res, userId) => {
-    res.setHeader('Set-Cookie',
+    res.append('Set-Cookie',
       `sid=${makeSessionToken(userId, config.appSecret)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 24 * 3600}${config.dev ? '' : '; Secure'}`);
   };
   const currentUser = (req) => {
     const id = readSessionToken(cookie(req, 'sid'), config.appSecret);
     return id ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) : null;
   };
+  // Web account (email/password or Google) session; separate from the member (phone) session.
+  const accSecret = `${config.appSecret}:account`;
+  const secure = config.dev ? '' : '; Secure';
+  const setAccount = (res, accountId) => res.append('Set-Cookie',
+    `acc=${makeSessionToken(accountId, accSecret)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 24 * 3600}${secure}`);
+  const currentAccount = (req) => {
+    const id = readSessionToken(cookie(req, 'acc'), accSecret);
+    return id ? ctx.accounts.get(id) : null;
+  };
+  /** After the phone is proven: link it to the signed-in web account, if any. */
+  const linkAccount = (req, userId) => {
+    const a = currentAccount(req);
+    if (a) ctx.accounts.link(a.id, userId);
+  };
+  /** Signed in with email/Google: also start the member session when the account has a verified phone. */
+  const signedIn = (res, account) => {
+    setAccount(res, account.id);
+    const user = account.user_id && db.prepare('SELECT * FROM users WHERE id = ? AND verified = 1').get(account.user_id);
+    if (user) setSession(res, user.id);
+    return { ok: true, email: account.email, linked: Boolean(user) };
+  };
+  // Small signed cookie for the Google round trip (state, nonce, PKCE verifier).
+  const sealCookie = (obj) => {
+    const body = Buffer.from(JSON.stringify(obj)).toString('base64url');
+    return `${body}.${crypto.createHmac('sha256', `${config.appSecret}:oauth`).update(body).digest('base64url')}`;
+  };
+  const openCookie = (v) => {
+    const [body, mac] = String(v ?? '').split('.');
+    if (!body || !mac) return null;
+    const want = crypto.createHmac('sha256', `${config.appSecret}:oauth`).update(body).digest('base64url');
+    if (mac.length !== want.length || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(want))) return null;
+    const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    return o.exp > Date.now() ? o : null;
+  };
+
   const requireUser = (req, res, next) => {
     const user = currentUser(req);
     if (!user || !user.verified) return res.status(401).json({ error: 'Please log in.' });
@@ -87,6 +126,7 @@ export function createApp(ctx) {
   app.get('/api/config', (req, res) => {
     res.json({
       appName: config.appName, dev: config.dev, smsLive: ctx.sms.live, smsNumber: config.sms.number || null,
+      google: googleEnabled(config),
       consent: {
         service: consentText('service-web-v1', { appName: config.appName }).text,
         marketing: consentText('marketing-web-v1', { appName: config.appName }).text,
@@ -152,6 +192,7 @@ export function createApp(ctx) {
     ctx.pendingConsent.delete(phone);
     ctx.consent.grant({ phone, memberId: user.id, version: 'service-web-v1', source: 'web', ip: pc.ip ?? req.ip, userAgent: pc.userAgent });
     if (pc.marketing) ctx.consent.grant({ phone, memberId: user.id, version: 'marketing-web-v1', source: 'web', ip: pc.ip ?? req.ip, userAgent: pc.userAgent });
+    linkAccount(req, user.id);
     ctx.outbound.send({ to: phone, kind: 'reply', body: `You're in! Text HELP to this number for commands. Try: PRICE AAPL` }).catch(() => {});
     setSession(res, user.id);
     res.json({ ok: true });
@@ -164,12 +205,71 @@ export function createApp(ctx) {
     if (!user || !checkSecret(String(req.body.pin || ''), user.pin_hash)) {
       return res.status(401).json({ error: 'Wrong phone number or PIN.' });
     }
+    linkAccount(req, user.id);
     setSession(res, user.id);
     res.json({ ok: true });
   });
 
+  // --- Email + password, or Google. Texting still needs the phone proven once (then it's linked).
+  app.post('/api/account/signup', (req, res) => {
+    if (!authLimit(`ip:${req.ip}`)) return res.status(429).json({ error: 'Too many attempts. Try later.' });
+    try { res.json(signedIn(res, ctx.accounts.signup(req.body ?? {}))); } catch (err) {
+      if (err instanceof AccountError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+  });
+  app.post('/api/account/login', (req, res) => {
+    if (!authLimit(`ip:${req.ip}`)) return res.status(429).json({ error: 'Too many attempts. Try later.' });
+    try { res.json(signedIn(res, ctx.accounts.login(req.body ?? {}))); } catch (err) {
+      if (err instanceof AccountError) return res.status(err.status).json({ error: err.message });
+      throw err;
+    }
+  });
+  app.get('/api/account', (req, res) => {
+    const a = currentAccount(req);
+    if (!a) return res.status(401).json({ error: 'Not signed in.' });
+    res.json({ email: a.email, google: Boolean(a.google_sub), linked: Boolean(a.user_id) });
+  });
+
+  const googleLimit = rateLimit(ctx.limiter, { name: 'google', max: 20, windowMs: 15 * 60_000 });
+  app.get('/auth/google', googleLimit, (req, res) => {
+    if (!googleEnabled(config)) return res.status(503).send('Google sign-in is not set up yet.');
+    const purpose = req.query.for === 'admin' ? 'admin' : 'member';
+    const { url, pending } = startGoogle(config, purpose);
+    res.append('Set-Cookie', `g=${sealCookie({ ...pending, exp: Date.now() + 10 * 60_000 })}; HttpOnly; Path=/auth/google; SameSite=Lax; Max-Age=600${secure}`);
+    res.redirect(302, url);
+  });
+  app.get('/auth/google/callback', googleLimit, async (req, res) => {
+    const pending = openCookie(cookie(req, 'g'));
+    res.append('Set-Cookie', `g=; HttpOnly; Path=/auth/google; Max-Age=0${secure}`);
+    const back = pending?.purpose === 'admin' ? '/admin' : '/#account';
+    const fail = (msg) => res.redirect(302, `${back.split('#')[0]}?signin_error=${encodeURIComponent(msg)}${back.includes('#') ? '#account' : ''}`);
+    if (!googleEnabled(config) || !pending || typeof req.query.state !== 'string' || req.query.state !== pending.state) {
+      return fail('Sign-in expired. Please try again.');
+    }
+    if (typeof req.query.code !== 'string') return fail('Google sign-in was cancelled.');
+    let g;
+    try { g = await finishGoogle(config, ctx.fetchImpl, { code: req.query.code, pending }); } catch (err) {
+      ctx.log.warn('google_signin_failed', { reason: err.message });
+      return fail('Google sign-in failed. Please try again.');
+    }
+    if (pending.purpose === 'admin') {
+      const ok = config.adminPassword && config.adminEmail && g.emailVerified && g.email === config.adminEmail;
+      ctx.audit.record('admin', ok ? 'admin_login_google' : 'admin_login_failed', null, { via: 'google' });
+      if (!ok) return fail('This Google account is not the admin.');
+      setAdminCookie(ctx, res);
+      return res.redirect(302, '/admin');
+    }
+    try { signedIn(res, ctx.accounts.google(g)); } catch (err) {
+      if (err instanceof AccountError) return fail(err.message);
+      throw err;
+    }
+    res.redirect(302, '/#account');
+  });
+
   app.post('/api/logout', (req, res) => {
-    res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0');
+    res.append('Set-Cookie', `acc=; HttpOnly; Path=/; Max-Age=0`);
+    res.append('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0');
     res.json({ ok: true });
   });
 
