@@ -48,7 +48,7 @@ jobs:
       APP_PORT: ${{ vars.APP_PORT || '3000' }}
       # App settings, copied to the server on every deploy. Each can be a secret or a variable.
       # Leave one unset to keep the value already on the server.
-      APP_NAME: ${{ secrets.APP_NAME || vars.APP_NAME }}
+      APP_NAME: ${{ secrets.APP_NAME || vars.APP_NAME || 'Tickerline' }}
       SMS_PROVIDER: ${{ secrets.SMS_PROVIDER || vars.SMS_PROVIDER }}
       SMS_NUMBER: ${{ secrets.SMS_NUMBER || vars.SMS_NUMBER }}
       ANDROID_SMS_URL: ${{ secrets.ANDROID_SMS_URL || vars.ANDROID_SMS_URL }}
