@@ -6,7 +6,7 @@ Things only the owner can do. None of them blocks the build: everything runs wit
 |---|---|---|---|
 | OWN-1 | Check the name **Tickerline**: USPTO trademark search, and buy the domain | Avoid a name conflict before marketing | open |
 | OWN-2 | Point the domain's DNS (an A record) at the Oracle server, then set the GitHub variable `APP_DOMAIN` | A real domain instead of `*.sslip.io` | open |
-| OWN-3 | Buy a phone number (Telnyx or Twilio), or connect an Android phone (docs/ANDROID_GATEWAY.md) | A number to text and call | open |
+| OWN-3 | Buy a phone number (Telnyx or Twilio), or connect an Android phone (docs/ANDROID_GATEWAY.md) for testing only (see "Before you file" under OWN-4) | A number to text and call | open |
 | OWN-4 | **A2P 10DLC registration** (below), or toll-free verification as the backup | US carriers block unregistered business texting | open |
 | OWN-5 | Stripe: create the account, add the **test** keys as secrets, then set prices in Admin → Prices. Going live later is a separate decision (it needs a code change: the server refuses live keys) | Taking payments | open |
 | OWN-6 | Turn on **Sending** in Admin when the number and registration are ready | Real texts and calls | open |
@@ -54,6 +54,10 @@ Carriers (AT&T, T-Mobile, Verizon) require every business that texts from a norm
 
 **3. Attach the number**
 - Assign your phone number to the campaign: on Telnyx through the Messaging Profile, on Twilio through the Messaging Service.
+
+**Before you file: two limits to know**
+- **The Android phone gateway is for testing only.** Real member texts sent from an ordinary phone SIM look like unregistered business texting to carriers and tend to get filtered. Use it with test numbers; before real members, move to a Telnyx or Twilio number registered here.
+- **White-label businesses need their own registration.** When a business tier customer sends under its own name, to its own subscriber list, or broadcasts through the API, carriers treat those texts as coming from that business. Each such business generally needs its own 10DLC brand under its own EIN (and its own campaign); it can't send under Tickerline's campaign. Keep the business tier switched off (Admin, "White-label business tier") until you've decided how each business will register. Your own Tickerline registration (steps 1 to 3 above) covers only Tickerline's own texts.
 
 **Backup: toll-free verification.** Buy a toll-free number. Then go to Telnyx **Messaging → Toll-free verification** (Twilio: **Regulatory Compliance → Toll-Free Verification**) and submit the same business details, use case, sample messages, opt-in description (with a screenshot of the sign-up page) and expected monthly volume. Until it's verified, toll-free texting is heavily limited.
 

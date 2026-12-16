@@ -1,6 +1,6 @@
 # Connect an Android phone as the texting line (exact steps)
 
-This uses the free, open-source app **SMS Gateway for Android**. Texts go out from the phone's own SIM, so cost is your phone plan. Good for starting and testing; for real volume move to Telnyx or Twilio (see OWNER_LATER.md).
+This uses the free, open-source app **SMS Gateway for Android**. Texts go out from the phone's own SIM, so cost is your phone plan. Use it for testing only: real member texts sent from a phone SIM look like unregistered business texting to carriers and tend to get filtered. Before real members, move to a registered Telnyx or Twilio number (OWNER_LATER.md, OWN-4).
 
 You need: an Android phone (5.0 or newer) with a SIM that has unlimited texting, kept **plugged in** and on **Wi-Fi**. A spare phone is best: this phone's number becomes the service's number.
 
