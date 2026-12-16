@@ -341,15 +341,23 @@ async function stageTrade(ctx, user, cmd, now) {
   if (user.broker === 'alpaca' && user.alpaca_live && !ctx.settings.get('live_trading_enabled')) {
     return 'Real-money trading is switched off right now. Use paper trading on the website, or try later.';
   }
+  const tooMany = dailyLimitReached(ctx, user, now);
+  if (tooMany) return tooMany;
+  const broker = ctx.brokerFor(user);
+  if (broker.checkReady) await broker.checkReady(user);
   const { price } = await ctx.market.getQuote(cmd.symbol);
   let qty = cmd.qty ?? null;
   if (cmd.all) {
-    const acct = await ctx.brokerFor(user).getAccount(user);
+    const acct = await broker.getAccount(user);
     const pos = acct.positions.find((p) => p.symbol === cmd.symbol);
     if (!pos) return `You don't hold any ${cmd.symbol}.`;
     qty = pos.qty;
   }
   const est = qty != null ? qty * price : cmd.notional;
+  const maxUsd = ctx.settings.get('max_order_usd');
+  if (cmd.side === 'buy' && maxUsd > 0 && est > maxUsd) {
+    return `That order (about ${money(est)}) is over the ${money(maxUsd)} limit per order. Try a smaller amount.`;
+  }
   db.prepare(
     `INSERT INTO pending_orders (user_id, side, symbol, qty, notional, quote, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -364,6 +372,15 @@ async function stageTrade(ctx, user, cmd, now) {
       `Reply YES <PIN> within ${Math.round(config.confirmWindowSec / 60)} min to confirm, or NO to cancel.`,
     symbols: [cmd.symbol],
   };
+}
+
+/** Per-member cap on orders in a rolling 24 hours (Admin: max_orders_per_day). Rejected orders don't count. */
+function dailyLimitReached(ctx, user, now) {
+  const max = ctx.settings.get('max_orders_per_day');
+  if (!max) return null;
+  const { n } = ctx.db.prepare("SELECT COUNT(*) n FROM orders WHERE user_id = ? AND created_at > ? AND status != 'rejected'")
+    .get(user.id, now - 86_400_000);
+  return n >= max ? `You've reached the limit of ${max} orders in 24 hours. Try again later.` : null;
 }
 
 async function confirmTrade(ctx, user, pin, now) {
@@ -389,6 +406,8 @@ async function confirmTrade(ctx, user, pin, now) {
 
   db.prepare('UPDATE users SET failed_pins = 0 WHERE id = ?').run(user.id);
   db.prepare('DELETE FROM pending_orders WHERE user_id = ?').run(user.id);
+  const tooMany = dailyLimitReached(ctx, user, now);
+  if (tooMany) return `${tooMany} The order was not sent.`;
   if (user.broker === 'alpaca' && user.alpaca_live && !ctx.settings.get('live_trading_enabled')) {
     return 'Real-money trading was switched off, so the order was not sent.';
   }

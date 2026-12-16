@@ -228,3 +228,22 @@ test('web: watchlist, alerts and summary preferences', async () => {
     server.close();
   }
 });
+
+test('alerts that fire together go out as one text per member', async () => {
+  const ctx = liveCtx(() => AM);
+  const u = addUser(ctx);
+  ctx.db.prepare("UPDATE users SET tz = 'America/New_York' WHERE id = ?").run(u.id);
+  ctx.consent.grant({ phone: PHONE, version: 'service-web-v1', source: 'web' });
+  ctx.billing.setPlan('free', { alert_limit: 4 }, 'test');
+  const say = (b) => handleInbound(ctx, { from: PHONE, body: b });
+  for (const s of ['AAPL', 'MSFT', 'NVDA']) {
+    const p = (await ctx.market.getQuote(s)).price;
+    await say(`ALERT ${s} ABOVE ${Math.floor(p - 1)}`);
+  }
+  const before = ctx.sms.sent.length;
+  assert.equal(await runAlerts(ctx), 3);
+  assert.equal(ctx.sms.sent.length, before + 1, 'one text, not three');
+  const msg = ctx.sms.sent.at(-1).body;
+  assert.match(msg, /AAPL.*\n.*MSFT.*\n.*NVDA/s);
+  assert.ok(msg.endsWith(RISK_LINE));
+});

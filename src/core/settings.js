@@ -9,6 +9,8 @@ export const SCHEMA = {
   referral_bonus_texts: { type: 'number', default: 100, min: 0, max: 10000, integer: true, label: 'Bonus texts for both people when a referral pays' },
   ai_enabled: { type: 'boolean', default: false, label: 'AI assistant' },
   ai_monthly_cap_usd: { type: 'number', default: 0, min: 0, max: 100000, label: 'AI monthly spend cap (USD)' },
+  max_order_usd: { type: 'number', default: 10000, min: 0, max: 10000000, label: 'Largest buy per order, per member (USD, 0 = no limit)' },
+  max_orders_per_day: { type: 'number', default: 25, min: 0, max: 10000, integer: true, label: 'Orders per member per 24 hours (0 = no limit)' },
   live_trading_enabled: { type: 'boolean', default: false, label: 'Real-money trading through members\' own brokers' },
   business_tier_enabled: { type: 'boolean', default: false, label: 'White-label business tier' },
   marketing_enabled: { type: 'boolean', default: false, label: 'Marketing texts (needs marketing consent)' },

@@ -48,6 +48,7 @@ test('dollar buy gives fractional shares; sell all closes position', async () =>
 test('cannot overspend or oversell', async () => {
   const ctx = makeCtx();
   addUser(ctx);
+  ctx.settings.set('max_order_usd', 0, 'test');
   await handleSms(ctx, PHONE, 'BUY 100000 SPY');
   assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /Not enough cash/);
   await handleSms(ctx, PHONE, 'SELL 1 SPY');
@@ -90,6 +91,7 @@ test('alpaca broker sends market order to the user\'s own account', async () => 
   const calls = [];
   const fetchImpl = async (url, opts) => {
     calls.push({ url, opts });
+    if (url.endsWith('/v2/account')) return new Response(JSON.stringify({ status: 'ACTIVE' }), { status: 200 });
     return new Response(JSON.stringify({ id: 'ord_1', status: 'accepted', filled_qty: '0', filled_avg_price: null }), { status: 200 });
   };
   const ctx = makeCtx({ fetchImpl });
@@ -100,7 +102,66 @@ test('alpaca broker sends market order to the user\'s own account', async () => 
   await handleSms(ctx, PHONE, 'BUY $50 AAPL');
   const r = await handleSms(ctx, PHONE, 'YES 1234');
   assert.match(r, /Order sent: BUY AAPL \(status: accepted\)/);
-  assert.equal(calls[0].url, 'https://paper-api.alpaca.markets/v2/orders');
-  assert.equal(calls[0].opts.headers['APCA-API-KEY-ID'], 'KEY');
-  assert.deepEqual(JSON.parse(calls[0].opts.body), { symbol: 'AAPL', side: 'buy', type: 'market', time_in_force: 'day', notional: '50.00' });
+  assert.equal(calls[0].url, 'https://paper-api.alpaca.markets/v2/account', 'account checked before staging');
+  const post = calls.find((c) => c.opts.method === 'POST');
+  assert.equal(post.url, 'https://paper-api.alpaca.markets/v2/orders');
+  assert.equal(post.opts.headers['APCA-API-KEY-ID'], 'KEY');
+  assert.deepEqual(JSON.parse(post.opts.body), { symbol: 'AAPL', side: 'buy', type: 'market', time_in_force: 'day', notional: '50.00' });
+});
+
+async function alpacaUser(account, { live = true } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, opts });
+    if (url.endsWith('/v2/account')) return new Response(JSON.stringify(account), { status: 200 });
+    return new Response(JSON.stringify({ id: 'ord_1', status: 'accepted' }), { status: 200 });
+  };
+  const ctx = makeCtx({ fetchImpl });
+  const { encrypt } = await import('../src/core/crypto.js');
+  const u = addUser(ctx);
+  ctx.db.prepare("UPDATE users SET broker = 'alpaca', alpaca_live = ?, alpaca_key_enc = ?, alpaca_secret_enc = ? WHERE id = ?")
+    .run(live ? 1 : 0, encrypt('KEY', ctx.config.appSecret), encrypt('SECRET', ctx.config.appSecret), u.id);
+  ctx.settings.set('live_trading_enabled', true, 'test');
+  return { ctx, calls };
+}
+
+test('live Alpaca account not approved yet gets a clear message and no order', async () => {
+  const { ctx, calls } = await alpacaUser({ status: 'APPROVAL_PENDING' });
+  const r = await handleSms(ctx, PHONE, 'BUY $50 AAPL');
+  assert.match(r, /isn't approved for live trading yet \(status: APPROVAL_PENDING\)/);
+  assert.equal(calls.filter((c) => c.opts.method === 'POST').length, 0);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM pending_orders').get().n, 0);
+});
+
+test('blocked Alpaca account is told so; active account can trade', async () => {
+  const blocked = await alpacaUser({ status: 'ACTIVE', trading_blocked: true });
+  assert.match(await handleSms(blocked.ctx, PHONE, 'BUY $50 AAPL'), /blocked trading/);
+  const ok = await alpacaUser({ status: 'ACTIVE' });
+  assert.match(await handleSms(ok.ctx, PHONE, 'BUY $50 AAPL'), /LIVE - real money/);
+  assert.match(await handleSms(ok.ctx, PHONE, 'YES 1234'), /Order sent/);
+});
+
+test('Admin order-size limit stops big buys but not sells', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  ctx.settings.set('max_order_usd', 500, 'test');
+  assert.match(await handleSms(ctx, PHONE, 'BUY $1000 AAPL'), /over the \$500\.00 limit per order/);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM pending_orders').get().n, 0);
+  await handleSms(ctx, PHONE, 'BUY $400 AAPL');
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /^Bought/);
+  ctx.settings.set('max_order_usd', 100, 'test');
+  assert.match(await handleSms(ctx, PHONE, 'SELL ALL AAPL'), /Reply YES/);
+});
+
+test('Admin daily order limit', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  ctx.settings.set('max_orders_per_day', 2, 'test');
+  for (let i = 0; i < 2; i++) {
+    await handleSms(ctx, PHONE, 'BUY 1 AAPL');
+    assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /^Bought/);
+  }
+  assert.match(await handleSms(ctx, PHONE, 'BUY 1 AAPL'), /limit of 2 orders in 24 hours/);
+  ctx.settings.set('max_orders_per_day', 0, 'test');
+  assert.match(await handleSms(ctx, PHONE, 'BUY 1 AAPL'), /Reply YES/);
 });

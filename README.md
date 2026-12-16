@@ -24,6 +24,8 @@ Nothing real goes out until the owner turns it on in **Admin**. Sending is OFF; 
 | Alerts: price above/below, % move, volume, news, earnings | done (earnings dates need a data source, OWN-7) |
 | Morning and evening summaries | done |
 | Paper trading; real trading in the member's own Alpaca account with YES + PIN | done (live accounts also need Admin → Live trading) |
+| Per-member limits on buy size and orders per 24 hours (Admin → Switches & limits); clear reply when an Alpaca account isn't approved yet | done (defaults $10,000 and 25) |
+| Alerts that fire together are bundled into one text per member | done |
 | Risk line on texts naming a security; leveraged-ETF note; banned-phrase and pump checks | done |
 | Plans (Free/Pro/Elite) and text packs, priced only in Admin; referral credits; cancel by STOP, CANCEL or one click | done (Stripe test mode) |
 | Admin: revenue, members, volume, cost per message, failures, opt-outs, kill switch, daily spend cap, prices, consent lookup, audit | done |

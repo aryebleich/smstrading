@@ -38,7 +38,11 @@ const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const fmt = (n) => `$${Number(n).toFixed(2)}`;
 const vol = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}K` : String(v));
 
-/** Check every active alert once (quotes fetched once per symbol). Returns how many fired. */
+/**
+ * Check every active alert once (quotes fetched once per symbol). Alerts that fire for the same
+ * member in one run go out together in one text (split only if it gets long), to save sends.
+ * Returns how many alerts fired.
+ */
 export async function runAlerts(ctx) {
   const { db } = ctx;
   const t = ctx.now();
@@ -49,7 +53,7 @@ export async function runAlerts(ctx) {
   ).all();
   const cache = new Map();
   const quote = (s) => { if (!cache.has(s)) cache.set(s, ctx.market.getQuote(s).catch(() => null)); return cache.get(s); };
-  let fired = 0;
+  const due = new Map(); // user_id -> { phone, items: [{ text, symbol }] }
   for (const a of rows) {
     let text = null;
     const update = {};
@@ -82,12 +86,35 @@ export async function runAlerts(ctx) {
       continue;
     }
     if (text) {
-      const r = await ctx.outbound.send({ to: a.phone, body: text, kind: 'service', memberId: a.user_id, symbols: [a.symbol] });
-      if (r.status === 'sent' || r.status === 'deferred') fired++;
+      if (!due.has(a.user_id)) due.set(a.user_id, { phone: a.phone, items: [] });
+      due.get(a.user_id).items.push({ text, symbol: a.symbol });
       update.last_fired_day = today;
       db.prepare('UPDATE alerts SET fired_count = fired_count + 1 WHERE id = ?').run(a.id);
     }
     for (const [k, v] of Object.entries(update)) db.prepare(`UPDATE alerts SET ${k} = ? WHERE id = ?`).run(v, a.id);
   }
+  let fired = 0;
+  for (const [memberId, { phone, items }] of due) {
+    for (const group of bundle(items)) {
+      const body = group.map((i) => i.text).join('\n');
+      const symbols = [...new Set(group.map((i) => i.symbol))];
+      const r = await ctx.outbound.send({ to: phone, body, kind: 'service', memberId, symbols });
+      if (r.status === 'sent' || r.status === 'deferred') fired += group.length;
+    }
+  }
   return fired;
+}
+
+const BUNDLE_MAX_CHARS = 480;
+function bundle(items) {
+  const groups = [];
+  let cur = [];
+  let len = 0;
+  for (const i of items) {
+    if (cur.length && len + 1 + i.text.length > BUNDLE_MAX_CHARS) { groups.push(cur); cur = []; len = 0; }
+    cur.push(i);
+    len += (len ? 1 : 0) + i.text.length;
+  }
+  if (cur.length) groups.push(cur);
+  return groups;
 }
