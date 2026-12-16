@@ -1,3 +1,4 @@
+import { listBackups } from '../core/backup.js';
 // Numbers for the Admin dashboard. Everything is computed from our own tables; message bodies
 // are never stored, so none can appear here.
 const DAY = 86_400_000;
@@ -76,6 +77,14 @@ export function dashboard(ctx) {
     sending: { enabled: settings.get('sending_enabled'), provider: ctx.sms.name, live: ctx.sms.live },
     payments: { ready: ctx.billing.stripeReady(), problem: ctx.billing.stripeProblem() },
     revenue, members, messages, failures, optouts, spend,
+    backups: (() => {
+      const list = listBackups(ctx.config.backupDir);
+      return { count: list.length, lastAt: list.length ? Math.max(...list.map((b) => b.at)) : null };
+    })(),
+    trading: {
+      ordersPaused: settings.get('orders_paused'),
+      live: settings.get('live_trading_enabled') && settings.get('legal_review_approved'),
+    },
     ai: (() => {
       const r = ctx.db.prepare('SELECT cost_microusd c, questions q FROM ai_spend WHERE month = ?').get(new Date(ctx.now()).toISOString().slice(0, 7));
       return { enabled: settings.get('ai_enabled'), capUsd: Number(settings.get('ai_monthly_cap_usd')) || 0, spentUsd: (r?.c ?? 0) / 1e6, questions: r?.q ?? 0 };

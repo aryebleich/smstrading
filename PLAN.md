@@ -142,6 +142,9 @@ Break-even (illustrative): paid conversion × price ≥ average texts per member
 - [ ] Every webhook's provider signature is checked: Twilio HMAC-SHA1, Telnyx Ed25519, Android HMAC-SHA256, Stripe HMAC-SHA256.
 - [ ] Message bodies and secrets are never logged. The logger keeps only allowed fields; a test checks it.
 - [ ] Rate limits on every route: a global per-IP limit, plus per-member and per-phone limits on sign-up, PINs and sending.
+- [ ] Live orders need TWO switches: Admin "Real-money trading" and the owner lock `legal_review_approved` (off by default; changing an owner lock needs the admin password re-typed and is audited).
+- [ ] No margin (a live buy must fit in the member's cash) and no leveraged/inverse fund buys unless the owner turns those locks on. Options, crypto and non-US symbols are not accepted at all.
+- [ ] Per-member limits in Admin (largest buy, orders per 24 hours) and an order kill switch ("Pause ALL new orders") that also stops orders waiting for YES.
 - [ ] PINs, passwords and API keys are stored as hashes, broker keys encrypted (AES-256-GCM), and sessions signed and HttpOnly.
 
 **No dark patterns**
@@ -160,6 +163,14 @@ Break-even (illustrative): paid conversion × price ≥ average texts per member
 9. AI assistant (education only).
 10. White-label business tier and the business API.
 11. Secure-link brokerage application; Brightolio import.
+
+### Roadmap to millions of members (the lead-engineer brief)
+- Stage 0, fix the deploy: **done** (install.sh blank-line bug, Dec 15).
+- Ground rules: owner legal-review lock, margin and leveraged-fund locks, order kill switch: **done**.
+- Stage 1, foundation: daily backups + tested restore + health check that tests the database: **done**.
+  Next: PostgreSQL behind the data layer (SQLite stays for dev/tests), a durable job queue, stateless web servers,
+  the outbound send queue with throughput limits and failover, metrics and owner alerts.
+- Stages 2–6: see the brief; not started beyond what the feature table in README.md lists.
 
 ## 7. Moving Brightolio members (nobody texted without their own consent)
 

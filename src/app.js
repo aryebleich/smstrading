@@ -121,7 +121,15 @@ export function createApp(ctx) {
     next();
   };
 
-  app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // Load balancers and the deploy check this: it answers ok only if the database answers.
+  app.get('/healthz', (req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
 
   app.get('/api/config', (req, res) => {
     res.json({

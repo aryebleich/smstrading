@@ -21,6 +21,9 @@ Things only the owner can do. None of them blocks the build: everything runs wit
 | OWN-15 | Admin sign-in: secrets `ADMIN_EMAIL` and `ADMIN_PASSWORD` | Admin then asks for email + password (or Google for that email) | open |
 | OWN-16 | Google sign-in (steps below): secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" appears only once these are set | open |
 | OWN-17 | Email provider for verification and password-reset emails | Until then, a member who forgets their password logs in with phone + PIN | open |
+| OWN-18 | **Only after the lawyer approves live trading (OWN-10):** Admin → Switches & limits → "Owner lock: lawyer approved live trading", then type the admin password. Live orders need this AND "Real-money trading". Margin and leveraged-fund buying are separate owner locks; leave them off unless the lawyer approves those too | Real-money orders stay blocked until both are on | open |
+| OWN-19 | Off-server backup copy: the server keeps 14 daily database backups in `/opt/smstrading/data/backups` (and one before each schema change). For a copy that survives losing the server, add an Oracle Object Storage bucket and tell Claude to add the upload. Restore steps: docs/BACKUP_RESTORE.md | A lost disk would otherwise lose the backups too | open |
+| OWN-20 | Options, crypto, margin and non-US markets stay blocked. Options, crypto and non-US symbols can't be parsed at all; margin is an owner lock. Ask Claude to build any of them only after the lawyer approves it | Securities rules | open |
 
 ## OWN-4: A2P 10DLC registration (exact steps)
 

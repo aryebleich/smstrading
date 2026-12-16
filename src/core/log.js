@@ -3,7 +3,7 @@
 // have long digit runs masked and are cut short.
 const ALLOWED = new Set([
   'route', 'method', 'status', 'ms', 'code', 'reason', 'kind', 'provider', 'count', 'segments',
-  'memberId', 'businessId', 'messageId', 'providerMessageId', 'job', 'outcome', 'action', 'setting', 'version',
+  'memberId', 'businessId', 'messageId', 'providerMessageId', 'job', 'outcome', 'action', 'setting', 'version', 'bytes',
 ]);
 
 export const last4 = (phone) => (phone ? String(phone).replace(/\D/g, '').slice(-4) : undefined);

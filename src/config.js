@@ -9,6 +9,7 @@ export function loadConfig(env = process.env) {
     publicUrl: (env.PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, ''),
     appSecret,
     dbPath: env.DB_PATH || 'data/smstrading.db',
+    backupDir: env.BACKUP_DIR || `${(env.DB_PATH || 'data/smstrading.db').replace(/[^/]*$/, '')}backups`,
     sms: {
       provider: env.SMS_PROVIDER || 'mock',
       // The number users text, shown on the website. For Android this is the phone's own number.

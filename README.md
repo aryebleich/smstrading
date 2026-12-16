@@ -25,6 +25,8 @@ Nothing real goes out until the owner turns it on in **Admin**. Sending is OFF; 
 | Morning and evening summaries | done |
 | Paper trading; real trading in the member's own Alpaca account with YES + PIN | done (live accounts also need Admin → Live trading) |
 | Per-member limits on buy size and orders per 24 hours (Admin → Switches & limits); clear reply when an Alpaca account isn't approved yet | done (defaults $10,000 and 25) |
+| Owner locks: live trading needs the lawyer-approved lock too; no margin, no leveraged-fund buys unless allowed; order kill switch | done (all off/blocked by default) |
+| Daily database backups (14 kept, plus one before each schema change), tested restore script, `/healthz` checks the database | done (docs/BACKUP_RESTORE.md) |
 | Alerts that fire together are bundled into one text per member; free-plan charts come as a link, paid plans get the picture text | done |
 | Risk line on texts naming a security; leveraged-ETF note; banned-phrase and pump checks | done |
 | Plans (Free/Pro/Elite) and text packs, priced only in Admin; referral credits; cancel by STOP, CANCEL or one click | done (Stripe test mode) |
