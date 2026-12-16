@@ -179,7 +179,11 @@ export async function handleCommand(ctx, from, body) {
       }
       case 'chart': {
         const q = await ctx.market.getQuote(cmd.symbol); // proves the symbol exists before we send a picture
-        return { text: `${q.symbol} ${money(q.price)} ${pct(q.changePct)}, ${cmd.days}-day chart`, symbols: [q.symbol], media: [chartUrl(ctx, q.symbol, cmd.days)] };
+        const head = `${q.symbol} ${money(q.price)} ${pct(q.changePct)}, ${cmd.days}-day chart`;
+        const url = chartUrl(ctx, q.symbol, cmd.days);
+        // Picture texts cost about 2-3x a plain text, so free members get the chart as a link.
+        if (ctx.billing.planFor(user.id).code === 'free') return { text: `${head}: ${url}`, symbols: [q.symbol] };
+        return { text: head, symbols: [q.symbol], media: [url] };
       }
       case 'watch': return await watch(ctx, user, cmd.symbols);
       case 'unwatch': {

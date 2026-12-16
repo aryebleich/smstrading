@@ -68,6 +68,14 @@ test('quotes, charts (MMS), watchlists, time zone, referrals', async () => {
   assert.ok(ctx.sms.sent.at(-1).body.includes(LEV_NOTE), 'leveraged funds always carry the note');
 
   await say('CHART NVDA 3M');
+  const free = ctx.sms.sent.at(-1);
+  assert.ok(!free.media?.length, 'free plan: no picture text');
+  assert.match(free.body, /66-day chart: https:\/\/example\.test\/c\/NVDA\.66\./);
+
+  const uid = ctx.db.prepare('SELECT id FROM users WHERE phone = ?').get(PHONE).id;
+  ctx.db.prepare(`INSERT INTO subscriptions (user_id, plan, status, price_cents, created_at, updated_at)
+    VALUES (?, 'pro', 'active', 900, 0, 0)`).run(uid);
+  await say('CHART NVDA 3M');
   const mms = ctx.sms.sent.at(-1);
   assert.match(mms.body, /NVDA .* 66-day chart/);
   assert.match(mms.media[0], /^https:\/\/example\.test\/c\/NVDA\.66\.[0-9a-z]+\.[\w-]{16}\.png$/);
