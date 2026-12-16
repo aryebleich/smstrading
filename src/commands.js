@@ -7,6 +7,7 @@ import { textSignup } from './members/textsignup.js';
 import { ensureReferralCode } from './members/members.js';
 import { chartUrl } from './charts/index.js';
 import { validZone } from './compliance/quiet.js';
+import { LEVERAGED } from './compliance/content.js';
 
 const money = (n) =>
   `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -342,13 +343,15 @@ function orders(db, user) {
 async function stageTrade(ctx, user, cmd, now) {
   const { db, config } = ctx;
   if (!user.pin_hash) return 'Set a PIN first: reply PIN and 4-8 digits, e.g. PIN 4826';
-  if (user.broker === 'alpaca' && user.alpaca_live && !ctx.settings.get('live_trading_enabled')) {
-    return 'Real-money trading is switched off right now. Use paper trading on the website, or try later.';
+  if (ctx.settings.get('orders_paused')) return ORDERS_PAUSED;
+  if (liveBlocked(ctx, user)) return 'Real-money trading is switched off right now. Use paper trading on the website, or try later.';
+  if (cmd.side === 'buy' && LEVERAGED.has(cmd.symbol) && !ctx.settings.get('leveraged_etfs_enabled')) {
+    return `${cmd.symbol} is a leveraged or inverse fund. Buying these by text is turned off.`;
   }
   const tooMany = dailyLimitReached(ctx, user, now);
   if (tooMany) return tooMany;
   const broker = ctx.brokerFor(user);
-  if (broker.checkReady) await broker.checkReady(user);
+  const ready = broker.checkReady ? await broker.checkReady(user) : null;
   const { price } = await ctx.market.getQuote(cmd.symbol);
   let qty = cmd.qty ?? null;
   if (cmd.all) {
@@ -361,6 +364,11 @@ async function stageTrade(ctx, user, cmd, now) {
   const maxUsd = ctx.settings.get('max_order_usd');
   if (cmd.side === 'buy' && maxUsd > 0 && est > maxUsd) {
     return `That order (about ${money(est)}) is over the ${money(maxUsd)} limit per order. Try a smaller amount.`;
+  }
+  // No margin unless the owner allows it: a buy must fit in the member's cash at the broker.
+  if (ready && cmd.side === 'buy' && !ctx.settings.get('margin_enabled')) {
+    if (!Number.isFinite(ready.cash)) return "Couldn't check your cash at the broker. Try again in a minute.";
+    if (est > ready.cash) return `That order (about ${money(est)}) is more than your cash (${money(ready.cash)}). Buying on margin is turned off.`;
   }
   db.prepare(
     `INSERT INTO pending_orders (user_id, side, symbol, qty, notional, quote, expires_at)
@@ -376,6 +384,14 @@ async function stageTrade(ctx, user, cmd, now) {
       `Reply YES <PIN> within ${Math.round(config.confirmWindowSec / 60)} min to confirm, or NO to cancel.`,
     symbols: [cmd.symbol],
   };
+}
+
+const ORDERS_PAUSED = 'New orders are paused right now. Try again later.';
+
+/** Live (real-money) orders need BOTH the Admin live-trading switch and the owner's legal-review lock. */
+function liveBlocked(ctx, user) {
+  if (!(user.broker === 'alpaca' && user.alpaca_live)) return false;
+  return !ctx.settings.get('live_trading_enabled') || !ctx.settings.get('legal_review_approved');
 }
 
 /** Per-member cap on orders in a rolling 24 hours (Admin: max_orders_per_day). Rejected orders don't count. */
@@ -412,9 +428,8 @@ async function confirmTrade(ctx, user, pin, now) {
   db.prepare('DELETE FROM pending_orders WHERE user_id = ?').run(user.id);
   const tooMany = dailyLimitReached(ctx, user, now);
   if (tooMany) return `${tooMany} The order was not sent.`;
-  if (user.broker === 'alpaca' && user.alpaca_live && !ctx.settings.get('live_trading_enabled')) {
-    return 'Real-money trading was switched off, so the order was not sent.';
-  }
+  if (ctx.settings.get('orders_paused')) return `${ORDERS_PAUSED} The order was not sent.`;
+  if (liveBlocked(ctx, user)) return 'Real-money trading was switched off, so the order was not sent.';
 
   const broker = ctx.brokerFor(user);
   const order = { side: pending.side, symbol: pending.symbol, qty: pending.qty ?? undefined, notional: pending.notional ?? undefined };

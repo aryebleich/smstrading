@@ -61,6 +61,7 @@ export function alpacaBroker({ appSecret, fetchImpl = fetch }) {
       if (acct.account_blocked || acct.trading_blocked) {
         throw new TradeError('Alpaca has blocked trading on your account. Contact Alpaca support, or use paper trading meanwhile.');
       }
+      return { cash: Number(acct.cash) };
     },
 
     async placeOrder(user, { side, symbol, qty, notional }) {

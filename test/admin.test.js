@@ -111,3 +111,25 @@ test('admin page and security headers', async () => {
     assert.equal(r.headers.get('x-powered-by'), null);
   });
 });
+
+test('owner locks need the admin password re-typed; ordinary switches do not', async () => {
+  const ctx = makeCtx({ now: Date.now, env: { ADMIN_PASSWORD: 'correct horse battery' } });
+  await serve(ctx, async (base) => {
+    const api = client(base);
+    await api('/login', { password: 'correct horse battery' });
+    const rows = (await api('/settings')).body;
+    assert.deepEqual(rows.filter((r) => r.owner).map((r) => r.key).sort(), ['legal_review_approved', 'leveraged_etfs_enabled', 'margin_enabled']);
+    assert.equal(rows.find((r) => r.key === 'legal_review_approved').value, false);
+
+    const refused = await api('/settings', { key: 'legal_review_approved', value: true });
+    assert.equal(refused.status, 403);
+    assert.equal((await api('/settings', { key: 'legal_review_approved', value: true, ownerPassword: 'wrong' })).status, 403);
+    assert.equal(ctx.settings.get('legal_review_approved'), false);
+
+    assert.equal((await api('/settings', { key: 'legal_review_approved', value: true, ownerPassword: 'correct horse battery' })).status, 200);
+    assert.equal(ctx.settings.get('legal_review_approved'), true);
+    assert.equal((await api('/settings', { key: 'orders_paused', value: true })).status, 200);
+    const audit = ctx.db.prepare("SELECT action FROM audit_log WHERE target = 'legal_review_approved'").all().map((r) => r.action);
+    assert.deepEqual(audit, ['owner_lock_refused', 'owner_lock_refused', 'setting_changed']);
+  });
+});

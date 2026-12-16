@@ -96,10 +96,18 @@ export function adminRouter(ctx) {
   });
 
   r.get('/settings', (req, res) => {
-    res.json(Object.entries(SCHEMA).map(([key, s]) => ({ key, label: s.label, type: s.type, value: ctx.settings.get(key), min: s.min, max: s.max })));
+    res.json(Object.entries(SCHEMA).map(([key, s]) => ({ key, label: s.label, type: s.type, value: ctx.settings.get(key), min: s.min, max: s.max, owner: Boolean(s.owner) })));
   });
   r.post('/settings', (req, res) => {
     const { key, value } = req.body ?? {};
+    // Owner locks (legal review, margin, leveraged funds): the owner re-types the admin password.
+    if (SCHEMA[key]?.owner) {
+      const ok = config.adminPassword && crypto.timingSafeEqual(sha(req.body?.ownerPassword ?? ''), sha(config.adminPassword));
+      if (!ok) {
+        ctx.audit.record('admin', 'owner_lock_refused', key, {});
+        return res.status(403).json({ error: 'This is an owner lock. Type the admin password to change it.' });
+      }
+    }
     try {
       const before = ctx.settings.get(key);
       const v = ctx.settings.set(key, value, 'admin');

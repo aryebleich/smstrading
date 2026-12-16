@@ -91,7 +91,7 @@ test('alpaca broker sends market order to the user\'s own account', async () => 
   const calls = [];
   const fetchImpl = async (url, opts) => {
     calls.push({ url, opts });
-    if (url.endsWith('/v2/account')) return new Response(JSON.stringify({ status: 'ACTIVE' }), { status: 200 });
+    if (url.endsWith('/v2/account')) return new Response(JSON.stringify({ status: 'ACTIVE', cash: '1000' }), { status: 200 });
     return new Response(JSON.stringify({ id: 'ord_1', status: 'accepted', filled_qty: '0', filled_avg_price: null }), { status: 200 });
   };
   const ctx = makeCtx({ fetchImpl });
@@ -109,7 +109,8 @@ test('alpaca broker sends market order to the user\'s own account', async () => 
   assert.deepEqual(JSON.parse(post.opts.body), { symbol: 'AAPL', side: 'buy', type: 'market', time_in_force: 'day', notional: '50.00' });
 });
 
-async function alpacaUser(account, { live = true } = {}) {
+async function alpacaUser(account, { live = true, legal = true } = {}) {
+  account = { cash: '1000', ...account };
   const calls = [];
   const fetchImpl = async (url, opts) => {
     calls.push({ url, opts });
@@ -122,6 +123,7 @@ async function alpacaUser(account, { live = true } = {}) {
   ctx.db.prepare("UPDATE users SET broker = 'alpaca', alpaca_live = ?, alpaca_key_enc = ?, alpaca_secret_enc = ? WHERE id = ?")
     .run(live ? 1 : 0, encrypt('KEY', ctx.config.appSecret), encrypt('SECRET', ctx.config.appSecret), u.id);
   ctx.settings.set('live_trading_enabled', true, 'test');
+  if (legal) ctx.settings.set('legal_review_approved', true, 'test');
   return { ctx, calls };
 }
 
@@ -164,4 +166,46 @@ test('Admin daily order limit', async () => {
   assert.match(await handleSms(ctx, PHONE, 'BUY 1 AAPL'), /limit of 2 orders in 24 hours/);
   ctx.settings.set('max_orders_per_day', 0, 'test');
   assert.match(await handleSms(ctx, PHONE, 'BUY 1 AAPL'), /Reply YES/);
+});
+
+test('live orders need the owner legal-review lock as well as the live switch', async () => {
+  const { ctx, calls } = await alpacaUser({ status: 'ACTIVE' }, { legal: false });
+  assert.equal(ctx.settings.get('legal_review_approved'), false, 'off by default');
+  assert.match(await handleSms(ctx, PHONE, 'BUY $50 AAPL'), /Real-money trading is switched off/);
+  ctx.settings.set('legal_review_approved', true, 'test');
+  await handleSms(ctx, PHONE, 'BUY $50 AAPL');
+  ctx.settings.set('legal_review_approved', false, 'test'); // turned off between stage and confirm
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /was not sent/);
+  assert.equal(calls.filter((c) => c.opts.method === 'POST').length, 0);
+});
+
+test('no margin: a live buy must fit in cash unless the owner allows margin', async () => {
+  const { ctx } = await alpacaUser({ status: 'ACTIVE', cash: '40' });
+  assert.match(await handleSms(ctx, PHONE, 'BUY $50 AAPL'), /more than your cash \(\$40\.00\)\. Buying on margin is turned off/);
+  assert.match(await handleSms(ctx, PHONE, 'BUY $30 AAPL'), /Reply YES/);
+  ctx.settings.set('margin_enabled', true, 'test');
+  assert.match(await handleSms(ctx, PHONE, 'BUY $50 AAPL'), /Reply YES/);
+  const unknown = await alpacaUser({ status: 'ACTIVE', cash: undefined });
+  assert.match(await handleSms(unknown.ctx, PHONE, 'BUY $5 AAPL'), /Couldn't check your cash/);
+});
+
+test('leveraged and inverse funds: buying blocked by default, selling allowed', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  assert.match(await handleSms(ctx, PHONE, 'BUY 1 TQQQ'), /leveraged or inverse fund/);
+  ctx.settings.set('leveraged_etfs_enabled', true, 'test');
+  await handleSms(ctx, PHONE, 'BUY 1 TQQQ');
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /^Bought/);
+  ctx.settings.set('leveraged_etfs_enabled', false, 'test');
+  assert.match(await handleSms(ctx, PHONE, 'SELL ALL TQQQ'), /Reply YES/);
+});
+
+test('order kill switch stops new orders and orders waiting for YES', async () => {
+  const ctx = makeCtx();
+  addUser(ctx);
+  await handleSms(ctx, PHONE, 'BUY 1 AAPL');
+  ctx.settings.set('orders_paused', true, 'test');
+  assert.match(await handleSms(ctx, PHONE, 'YES 1234'), /paused.*not sent/);
+  assert.match(await handleSms(ctx, PHONE, 'BUY 1 AAPL'), /New orders are paused/);
+  assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM orders').get().n, 0);
 });

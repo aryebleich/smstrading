@@ -64,6 +64,8 @@ async function loadDash() {
     m(`${d.failures.count30d} (${d.failures.rate30d}%)`, 'Delivery failures (30 days)'),
     m(`${d.optouts.last30d}`, `Opt-outs 30 days (${d.optouts.currentlyOptedOut} opted out now)`),
     m(`${usd(d.ai.spentUsd)} / ${usd(d.ai.capUsd)}`, `AI ${d.ai.enabled ? 'on' : 'off'}: ${d.ai.questions} questions this month`),
+    m(d.backups.lastAt ? new Date(d.backups.lastAt).toLocaleString() : 'none yet', `Last database backup (${d.backups.count} kept)`),
+    m(d.trading.ordersPaused ? 'PAUSED' : d.trading.live ? 'Live + paper' : 'Paper only', 'Orders'),
   ].join('');
   $('#details').textContent = JSON.stringify({ payments: d.payments, members: d.members, messages: d.messages, failures: d.failures, spend: d.spend }, null, 2);
 }
@@ -78,13 +80,19 @@ async function loadSettings() {
   const rows = await api('/settings');
   $('#settings').innerHTML = rows.map((s) => `<tr><td>${esc(s.label)}</td><td>${
     s.type === 'boolean'
-      ? `<label class="check"><input type="checkbox" data-key="${s.key}" ${s.value ? 'checked' : ''}> <span>${s.value ? 'On' : 'Off'}</span></label>`
+      ? `<label class="check"><input type="checkbox" data-key="${s.key}" ${s.owner ? 'data-owner="1"' : ''} ${s.value ? 'checked' : ''}> <span>${s.value ? 'On' : 'Off'}</span></label>`
       : `<input class="s" data-key="${s.key}" data-type="${s.type}" value="${esc(s.value)}"> <button class="btn btn-small" data-save="${s.key}">Save</button>`
   }</td></tr>`).join('');
 }
 $('#settings').addEventListener('change', (e) => {
   if (e.target.type !== 'checkbox') return;
-  run(async () => { await api('/settings', { key: e.target.dataset.key, value: e.target.checked }); loadSettings(); loadDash(); });
+  const body = { key: e.target.dataset.key, value: e.target.checked };
+  if (e.target.dataset.owner) {
+    const pw = prompt('Owner lock. Type the admin password to change it:');
+    if (!pw) { loadSettings(); return; }
+    body.ownerPassword = pw;
+  }
+  run(async () => { try { await api('/settings', body); } finally { loadSettings(); loadDash(); } });
 });
 $('#settings').addEventListener('click', (e) => {
   const key = e.target.dataset.save;
