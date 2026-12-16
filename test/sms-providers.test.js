@@ -248,3 +248,68 @@ test('mock: fixture numbers fail and the failure is logged without the body', as
   assert.equal(r.status, 'failed');
   assert.equal(ctx.db.prepare('SELECT error_code FROM messages').get().error_code, 'mock_fail');
 });
+
+test('telnyx without public key: webhooks checked by API lookup; fakes and replays rejected', async () => {
+  const OURS = '+15550009999';
+  const store = new Map(); // what Telnyx really holds
+  const sent = [];
+  const f = async (url, opts = {}) => {
+    const m = url.match(/\/v2\/messages\/([\w-]+)$/);
+    if (m) {
+      assert.equal(opts.headers.Authorization, 'Bearer KEY');
+      const rec = store.get(m[1]);
+      return rec ? new Response(JSON.stringify({ data: rec }), { status: 200 }) : new Response('{}', { status: 404 });
+    }
+    sent.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ data: { id: `out-${sent.length}xxxx` } }), { status: 200 });
+  };
+  const ctx = makeCtx({ now: Date.now });
+  ctx.sms = telnyxProvider({ apiKey: 'KEY', from: OURS }, { fetchImpl: f });
+  assert.equal(ctx.sms.canVerify, true);
+  assert.equal(ctx.sms.verifyMode, 'api-lookup');
+  ctx.settings.set('sending_enabled', true, 'test');
+  addUser(ctx);
+  const real = (id, text, extra = {}) => store.set(id, {
+    id, direction: 'inbound', text, from: { phone_number: PHONE }, to: [{ phone_number: OURS }],
+    received_at: new Date().toISOString(), ...extra,
+  });
+  await serve(ctx, async (base) => {
+    const post = async (body) => {
+      const raw = JSON.stringify(body);
+      const r = await fetch(`${base}/sms/inbound`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw });
+      await settle();
+      return r.status;
+    };
+    real('msg-00000001', 'BUY 2 KO');
+    assert.equal(await post(telnyxEvent(PHONE, 'BUY 2 KO', 'msg-00000001')), 200);
+    assert.match(sent.at(-1).text, /Reply YES <PIN>/);
+
+    // Posted text differs from what Telnyx holds: the Telnyx copy wins.
+    real('msg-00000002', 'NO');
+    assert.equal(await post(telnyxEvent(PHONE, 'YES 1234', 'msg-00000002')), 200);
+    assert.equal(sent.at(-1).text, 'Order cancelled.');
+
+    // Unknown id (made up by a faker) is refused.
+    assert.equal(await post(telnyxEvent(PHONE, 'SELL ALL KO', 'msg-fake0001')), 403);
+    // Real message but to another number, or an old one, is refused.
+    real('msg-00000003', 'PRICE KO', { to: [{ phone_number: '+15550001111' }] });
+    assert.equal(await post(telnyxEvent(PHONE, 'PRICE KO', 'msg-00000003')), 403);
+    real('msg-00000004', 'PRICE KO', { received_at: new Date(Date.now() - 3600_000).toISOString() });
+    assert.equal(await post(telnyxEvent(PHONE, 'PRICE KO', 'msg-00000004')), 403);
+    // Bad ids never reach the API.
+    assert.equal(await post(telnyxEvent(PHONE, 'x', '../../v2/x')), 403);
+
+    // Delivery receipt: status read from the Telnyx copy.
+    const r = await ctx.outbound.send({ to: PHONE, body: 'hello', kind: 'reply' });
+    const outId = ctx.db.prepare('SELECT provider_message_id id FROM messages ORDER BY id DESC LIMIT 1').get().id;
+    assert.equal(r.status, 'sent');
+    store.set(outId, { id: outId, direction: 'outbound', from: { phone_number: OURS }, to: [{ status: 'delivered' }], cost: { amount: '0.004', currency: 'USD' } });
+    assert.equal(await post({ data: { event_type: 'message.finalized', payload: { id: outId, to: [{ status: 'delivery_failed' }] } } }), 200);
+    assert.equal(ctx.db.prepare('SELECT status FROM messages WHERE provider_message_id = ?').get(outId).status, 'delivered');
+  });
+});
+
+test('telnyx without public key: phone-line webhooks are still refused', () => {
+  const p = telnyxProvider({ apiKey: 'KEY', from: '+15550009999' });
+  assert.equal(p.verify({ get: () => undefined }), false);
+});

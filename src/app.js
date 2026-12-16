@@ -468,7 +468,7 @@ export function createApp(ctx) {
   // carry a valid provider signature (the mock provider has none and is never live).
   const webhook = async (req, res) => {
     const sms = ctx.sms;
-    if (sms.live && !sms.verify(req)) {
+    if (sms.live && !(await (sms.verifyWebhook ? sms.verifyWebhook(req) : sms.verify(req)))) {
       ctx.log.warn('sms_webhook_bad_signature', { provider: sms.name });
       return res.status(403).send('Invalid signature');
     }

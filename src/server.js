@@ -27,5 +27,5 @@ app.listen(config.port, () => {
   log.info('started', { version: process.env.npm_package_version, provider: sms.name, kind: market.name });
   console.log(`${config.appName} running at ${config.publicUrl} (port ${config.port})`);
   console.log(`  market data: ${market.name}${market.name === 'sim' ? ' (FAKE prices, for development)' : ''}`);
-  console.log(`  sms provider: ${sms.name}; sending is ${ctx.settings.get('sending_enabled') ? 'ON' : 'OFF (turn it on in Admin)'}`);
+  console.log(`  sms provider: ${sms.name}${sms.verifyMode ? ` (webhook check: ${sms.verifyMode})` : ''}; sending is ${ctx.settings.get('sending_enabled') ? 'ON' : 'OFF (turn it on in Admin)'}`);
 });

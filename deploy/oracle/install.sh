@@ -100,6 +100,7 @@ ANDROID_SMS_SIGNING_KEY=
 TELNYX_API_KEY=
 TELNYX_FROM_NUMBER=
 TELNYX_MESSAGING_PROFILE_ID=
+# Optional: without it, every Telnyx webhook is checked by looking the message up in the Telnyx API.
 TELNYX_PUBLIC_KEY=
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=

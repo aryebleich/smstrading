@@ -15,7 +15,10 @@ export function telnyxProvider({ apiKey, from, messagingProfileId, publicKey }, 
   return {
     name: 'telnyx',
     live: true,
-    canVerify: Boolean(verifyKey),
+    // With the public key: Ed25519 signatures. Without it (new accounts may not see it in the
+    // portal): every webhook is checked by looking the message up in Telnyx's API with our key.
+    canVerify: Boolean(verifyKey || apiKey),
+    verifyMode: verifyKey ? 'signature' : 'api-lookup',
 
     supportsMms: true,
 
@@ -44,6 +47,38 @@ export function telnyxProvider({ apiKey, from, messagingProfileId, publicKey }, 
       const signature = Buffer.from(sig, 'base64');
       if (signature.length !== 64) return false;
       return crypto.verify(null, Buffer.from(`${ts}|${req.rawBody ?? ''}`), verifyKey, signature);
+    },
+
+    /**
+     * Webhook check used for texts and receipts. Signature when we have the public key; otherwise
+     * fetch the message by id from the Telnyx API and trust only that copy: a faker can't make
+     * Telnyx hold a message to our number. The fetched record replaces the posted payload.
+     */
+    async verifyWebhook(req) {
+      if (verifyKey) return this.verify(req);
+      const d = req.body?.data;
+      const id = d?.payload?.id;
+      const inbound = d?.event_type === 'message.received';
+      if (!inbound && !['message.sent', 'message.finalized'].includes(d?.event_type)) return false;
+      if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) return false;
+      let rec;
+      try {
+        const res = await fetchImpl(`https://api.telnyx.com/v2/messages/${id}`, { headers: { Authorization: `Bearer ${apiKey}` } });
+        if (!res.ok) return false;
+        rec = (await res.json())?.data;
+      } catch {
+        return false;
+      }
+      if (!rec || rec.id !== id) return false;
+      if (inbound) {
+        if (rec.direction !== 'inbound' || !(rec.to ?? []).some((t) => t.phone_number === from)) return false;
+        const at = Date.parse(rec.received_at ?? '');
+        if (!Number.isFinite(at) || Math.abs(now() - at) > 15 * 60_000) return false; // no replays of old texts
+      } else if (rec.direction !== 'outbound' || rec.from?.phone_number !== from) {
+        return false;
+      }
+      d.payload = rec;
+      return true;
     },
 
     parseInbound(req) {
